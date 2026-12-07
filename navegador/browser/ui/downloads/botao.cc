@@ -7,6 +7,7 @@
 
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -15,7 +16,9 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/chrome_pages.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.h"
+#include "navegador/browser/ui/downloads/cometa.h"
 #include "navegador/browser/ui/downloads/ponte.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkPathBuilder.h"
@@ -34,6 +37,8 @@
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/view.h"
+#include "ui/views/view_tracker.h"
+#include "ui/views/widget/widget.h"
 
 namespace navegador::downloads {
 
@@ -89,8 +94,29 @@ class BotaoDeDownloads : public views::Button {
     if (!Girando()) {
       giro_.Stop();
     }
+    if (views::View* anel = anel_.view()) {
+      if (AVista()) {
+        TirarAnel(anel);
+      } else {
+        AtualizarAnel(anel, progresso_);
+      }
+    }
     // O relógio do giro liga na pintura (só gira o que está à vista).
     SchedulePaint();
+  }
+
+  // Um download começou. Com o botão à vista, o anel em volta dele já avisa;
+  // com a lateral escondida, o cometa leva o aviso do ponteiro até o canto
+  // onde o botão fica, e o anel do canto mostra o progresso (cometa.h).
+  void Iniciou() {
+    views::Widget* janela = GetWidget();
+    if (AVista() || !janela || !janela->IsVisible() || janela->IsMinimized()) {
+      return;
+    }
+    if (views::View* area = Paginas()) {
+      LancarCometa(area, base::BindOnce(&BotaoDeDownloads::Pousou,
+                                        weak_factory_.GetWeakPtr()));
+    }
   }
 
   // As cores vêm do tema e a pintura fica guardada: sem repintar, o desenho
@@ -101,6 +127,10 @@ class BotaoDeDownloads : public views::Button {
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
+    // A lateral abriu com o anel no canto: o botão mostra o progresso.
+    if (anel_.view() && AVista()) {
+      TirarAnel(anel_.view());
+    }
     // Girando e à vista (está pintando): o relógio do giro roda. Fora de
     // vista ele para (`Girar`), e volta aqui quando o botão reaparece.
     if (Girando() && !giro_.IsRunning()) {
@@ -155,6 +185,27 @@ class BotaoDeDownloads : public views::Button {
     }
   }
 
+  // As páginas da janela, onde o cometa e o anel do canto ficam.
+  views::View* Paginas() {
+    BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser_);
+    return browser_view ? browser_view->contents_container() : nullptr;
+  }
+
+  // O cometa chegou ao canto: o anel aparece ali (ou continua, se outro
+  // download já tinha posto).
+  void Pousou() {
+    if (AVista()) {
+      return;
+    }
+    if (views::View* anel = anel_.view()) {
+      AtualizarAnel(anel, progresso_);
+      return;
+    }
+    if (views::View* area = Paginas()) {
+      anel_.SetView(PorAnel(area, progresso_));
+    }
+  }
+
   // Download de tamanho desconhecido: o anel gira em vez de encher.
   bool Girando() const {
     return progresso_.quantos > 0 && !progresso_.tamanho_conhecido;
@@ -176,6 +227,9 @@ class BotaoDeDownloads : public views::Button {
   Progresso progresso_;
   int angulo_ = 0;
   base::RepeatingTimer giro_;
+  // O anel do canto, enquanto existe (ele some sozinho).
+  views::ViewTracker anel_;
+  base::WeakPtrFactory<BotaoDeDownloads> weak_factory_{this};
 };
 
 BEGIN_METADATA(BotaoDeDownloads)
@@ -192,6 +246,11 @@ void Ligar() {
     return it != Botoes().end() && it->second->AVista()
                ? static_cast<views::View*>(it->second)
                : nullptr;
+  }));
+  DefinirAvisoDeInicio(base::BindRepeating([](BrowserWindowInterface* browser) {
+    if (auto it = Botoes().find(browser); it != Botoes().end()) {
+      it->second->Iniciou();
+    }
   }));
   DefinirAvisoDeProgresso(base::BindRepeating(
       [](BrowserWindowInterface* browser, const Progresso& progresso) {

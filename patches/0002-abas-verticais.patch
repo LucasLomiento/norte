@@ -857,10 +857,10 @@ index 0278148c51..6a2730573e 100644
    // Number of menus within the app menu with an arbitrarily high (variable)
    // number of menu items. For example, the number of bookmarks menu items
 diff --git i/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc w/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc
-index 78880464bb..671767d0e1 100644
+index 55ea8afb22..cb9a94df2b 100644
 --- i/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc
 +++ w/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc
-@@ -1105,37 +1105,7 @@ void ActionAppMenuManager::AddToolsAndActionsActions(
+@@ -1120,37 +1120,7 @@ void ActionAppMenuManager::AddToolsAndActionsActions(
  
                sub.AddAction(kActionNameWindow);
  

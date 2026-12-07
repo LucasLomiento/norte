@@ -27,6 +27,8 @@ source_set("ui") {
     "cor_da_pagina.h",
     "downloads/botao.cc",
     "downloads/botao.h",
+    "downloads/cometa.cc",
+    "downloads/cometa.h",
     "espacos.cc",
     "espacos.h",
     "estilos.cc",
