@@ -202,10 +202,10 @@ index 59b597cec0..30e58a6362 100644
  
    // Indicates that a graphics freeze was detected from the compositor no longer
 diff --git i/ui/ozone/platform/wayland/host/wayland_window.cc w/ui/ozone/platform/wayland/host/wayland_window.cc
-index 55347cf96e..759692a283 100644
+index 22dd0b2f22..81a8cf9004 100644
 --- i/ui/ozone/platform/wayland/host/wayland_window.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_window.cc
-@@ -748,6 +748,20 @@ bool WaylandWindow::CanDispatchEvent(const PlatformEvent& event) {
+@@ -752,6 +752,20 @@ bool WaylandWindow::CanDispatchEvent(const PlatformEvent& event) {
  uint32_t WaylandWindow::DispatchEvent(const PlatformEvent& native_event) {
    Event* event = static_cast<Event*>(native_event);
  
