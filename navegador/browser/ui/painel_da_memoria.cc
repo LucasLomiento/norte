@@ -5,6 +5,8 @@
 #include <initializer_list>
 #include <cmath>
 #include <map>
+#include <atomic>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <set>
@@ -1052,9 +1054,9 @@ class Painel : public views::View,
     detalhe_ = AddChildView(std::make_unique<Detalhe>(
         this,
         base::BindRepeating(&Painel::AbrirEscolhida, base::Unretained(this),
-                            WindowOpenDisposition::NEW_FOREGROUND_TAB),
+                            WindowOpenDisposition::kNewForegroundTab),
         base::BindRepeating(&Painel::AbrirEscolhida, base::Unretained(this),
-                            WindowOpenDisposition::CURRENT_TAB),
+                            WindowOpenDisposition::kCurrentTab),
         base::BindRepeating(&Painel::EsquecerEscolhida,
                             base::Unretained(this))));
     rodape_ = AddChildView(std::make_unique<Rodape>());
@@ -1187,11 +1189,11 @@ class Painel : public views::View,
     Selecionar(indice, /*rolar=*/false);
     if (flags & ui::EF_MIDDLE_MOUSE_BUTTON ||
         flags & ui::EF_CONTROL_DOWN) {
-      Abrir(indice, WindowOpenDisposition::NEW_BACKGROUND_TAB);
+      Abrir(indice, WindowOpenDisposition::kNewBackgroundTab);
     } else if (flags & ui::EF_SHIFT_DOWN) {
-      Abrir(indice, WindowOpenDisposition::CURRENT_TAB);
+      Abrir(indice, WindowOpenDisposition::kCurrentTab);
     } else {
-      Abrir(indice, WindowOpenDisposition::NEW_FOREGROUND_TAB);
+      Abrir(indice, WindowOpenDisposition::kNewForegroundTab);
     }
   }
 
@@ -1376,9 +1378,9 @@ class Painel : public views::View,
       case ui::VKEY_RETURN:
         if (selecionada_) {
           Abrir(*selecionada_,
-                ctrl ? WindowOpenDisposition::NEW_BACKGROUND_TAB
-                : shift ? WindowOpenDisposition::CURRENT_TAB
-                        : WindowOpenDisposition::NEW_FOREGROUND_TAB);
+                ctrl ? WindowOpenDisposition::kNewBackgroundTab
+                : shift ? WindowOpenDisposition::kCurrentTab
+                        : WindowOpenDisposition::kNewForegroundTab);
         }
         return true;
       case ui::VKEY_DELETE:
@@ -1409,7 +1411,13 @@ class Painel : public views::View,
     if (!linha) {
       return;
     }
-    menu_indice_ = linha->indice();
+    if (linha->indice() >= resultados_.size()) {
+      return;
+    }
+    // A página, não a posição dela: se a lista mudar com o menu aberto (uma
+    // busca que chega), "Esquecer esta página" e "Não lembrar mais de…"
+    // cairiam em outra página.
+    menu_pagina_ = resultados_[linha->indice()].id;
     Selecionar(linha->indice(), /*rolar=*/false);
     const Resultado& r = resultados_[linha->indice()];
     menu_ = std::make_unique<ui::SimpleMenuModel>(this);
@@ -1445,19 +1453,26 @@ class Painel : public views::View,
   // --- ui::SimpleMenuModel::Delegate --------------------------------------------
 
   void ExecuteCommand(int comando, int flags) override {
-    if (!menu_indice_ || *menu_indice_ >= resultados_.size()) {
+    size_t indice = resultados_.size();
+    for (size_t i = 0; menu_pagina_ && i < resultados_.size(); ++i) {
+      if (resultados_[i].id == *menu_pagina_) {
+        indice = i;
+        break;
+      }
+    }
+    // A página do menu já não está na lista.
+    if (indice >= resultados_.size()) {
       return;
     }
-    const size_t indice = *menu_indice_;
     switch (comando) {
       case kAbrirNoTrecho:
-        Abrir(indice, WindowOpenDisposition::NEW_FOREGROUND_TAB);
+        Abrir(indice, WindowOpenDisposition::kNewForegroundTab);
         break;
       case kAbrirAqui:
-        Abrir(indice, WindowOpenDisposition::CURRENT_TAB);
+        Abrir(indice, WindowOpenDisposition::kCurrentTab);
         break;
       case kAbrirAoFundo:
-        Abrir(indice, WindowOpenDisposition::NEW_BACKGROUND_TAB);
+        Abrir(indice, WindowOpenDisposition::kNewBackgroundTab);
         break;
       case kCopiarEndereco:
         links::Copiar(browser_, base::UTF8ToUTF16(resultados_[indice].url));
@@ -1604,6 +1619,8 @@ class Painel : public views::View,
         filtro.consulta.empty() ? kLimiteDaLinhaDoTempo : kLimiteDaBusca;
     filtro.tamanho_do_trecho = kTamanhoDoTrecho;
     consulta_feita_ = filtro.consulta;
+    // A busca que ainda está na fila quando chega a próxima letra nem roda.
+    filtro.pedido = buscas_;
     memoria::Buscar(perfil_, std::move(filtro),
                     base::BindOnce(&Painel::Chegou, weak_factory_.GetWeakPtr(),
                                    ++pedido_));
@@ -1629,6 +1646,18 @@ class Painel : public views::View,
         }
       }
     }
+    // As miniaturas de quem saiu da lista saem da memória (cada uma tem
+    // 576 KB já aberta; iam ficando todas até o painel fechar).
+    std::set<int64_t> na_lista;
+    for (const Resultado& r : resultados_) {
+      na_lista.insert(r.id);
+    }
+    std::erase_if(miniaturas_,
+                  [&](const auto& par) { return !na_lista.contains(par.first); });
+    std::erase_if(pedidas_,
+                  [&](int64_t id) { return !na_lista.contains(id); });
+    std::erase_if(ordem_das_miniaturas_,
+                  [&](int64_t id) { return !na_lista.contains(id); });
     // Abertas em alguma janela do perfil: a pílula "Aberta" e o Enter vai
     // pra aba.
     abertas_.clear();
@@ -1764,7 +1793,7 @@ class Painel : public views::View,
     }
     const Resultado resultado = resultados_[indice];
     BrowserWindowInterface* browser = browser_;
-    if (onde == WindowOpenDisposition::NEW_BACKGROUND_TAB) {
+    if (onde == WindowOpenDisposition::kNewBackgroundTab) {
       // O painel fica: dá pra abrir vários. A aba nova não troca a ativa.
       segurar_ = true;
       AbrirResultado(browser, resultado, onde);
@@ -1804,7 +1833,18 @@ class Painel : public views::View,
   }
 
   void ChegouMiniatura(int64_t id, const gfx::ImageSkia& imagem) {
-    miniaturas_[id] = imagem;
+    if (miniaturas_.emplace(id, imagem).second) {
+      ordem_das_miniaturas_.push_back(id);
+    }
+    // No máximo umas dezenas abertas (bem mais do que cabe na tela): rolando
+    // a linha do tempo inteira, eram ~86 MB. A que sai é pedida de novo se
+    // voltar a aparecer.
+    while (ordem_das_miniaturas_.size() > kMaximoDeMiniaturasAbertas) {
+      const int64_t velha = ordem_das_miniaturas_.front();
+      ordem_das_miniaturas_.pop_front();
+      miniaturas_.erase(velha);
+      pedidas_.erase(velha);
+    }
     RepintarCom([id](const Resultado& r) { return r.id == id; });
   }
 
@@ -1854,6 +1894,8 @@ class Painel : public views::View,
   // O texto tinha só o que não dá pra buscar: mostrando a linha do tempo.
   bool curta_ = false;
   int pedido_ = 0;
+  std::shared_ptr<std::atomic<int>> buscas_ =
+      std::make_shared<std::atomic<int>>(0);
   int64_t total_ = -1;
   std::u16string consulta_feita_;
   std::u16string estado_;
@@ -1862,6 +1904,9 @@ class Painel : public views::View,
   std::set<std::string> abertas_;
   std::map<int64_t, gfx::ImageSkia> miniaturas_;
   std::set<int64_t> pedidas_;
+  // Na ordem em que chegaram (a mais velha sai primeiro).
+  std::deque<int64_t> ordem_das_miniaturas_;
+  static constexpr size_t kMaximoDeMiniaturasAbertas = 48;
   std::map<std::string, gfx::ImageSkia> icones_;
   std::set<std::string> icones_pedidos_;
   base::CancelableTaskTracker icones_tracker_;
@@ -1869,7 +1914,7 @@ class Painel : public views::View,
 
   std::unique_ptr<ui::SimpleMenuModel> menu_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
-  std::optional<size_t> menu_indice_;
+  std::optional<int64_t> menu_pagina_;
 
   base::ScopedObservation<views::Widget, views::WidgetObserver> janela_widget_{
       this};
@@ -1927,7 +1972,7 @@ void AbrirResultado(BrowserWindowInterface* browser,
                     WindowOpenDisposition onde) {
   Profile* perfil = browser->GetProfile();
   // Já aberta numa aba (de qualquer janela do perfil): vai pra ela.
-  if (onde != WindowOpenDisposition::CURRENT_TAB) {
+  if (onde != WindowOpenDisposition::kCurrentTab) {
     BrowserWindowInterface* achada = nullptr;
     int indice = TabStripModel::kNoTab;
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
@@ -1947,7 +1992,7 @@ void AbrirResultado(BrowserWindowInterface* browser,
           return true;
         });
     if (achada) {
-      if (onde == WindowOpenDisposition::NEW_BACKGROUND_TAB) {
+      if (onde == WindowOpenDisposition::kNewBackgroundTab) {
         return;
       }
       if (achada != browser) {
@@ -1961,7 +2006,7 @@ void AbrirResultado(BrowserWindowInterface* browser,
   }
   const GURL url = EnderecoNoTrecho(resultado);
   TabStripModel* modelo = browser->GetTabStripModel();
-  if (onde == WindowOpenDisposition::CURRENT_TAB) {
+  if (onde == WindowOpenDisposition::kCurrentTab) {
     if (content::WebContents* ativa = modelo->GetActiveWebContents()) {
       content::NavigationController::LoadURLParams carregar(url);
       carregar.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
@@ -1978,7 +2023,7 @@ void AbrirResultado(BrowserWindowInterface* browser,
   }
   containers::AbrirEmContainer(
       modelo, url, container, modelo->active_index(),
-      /*ativar=*/onde != WindowOpenDisposition::NEW_BACKGROUND_TAB);
+      /*ativar=*/onde != WindowOpenDisposition::kNewBackgroundTab);
 }
 
 }  // namespace navegador::memoria
