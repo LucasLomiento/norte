@@ -7,10 +7,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
-#include "chrome/app/chrome_command_ids.h"
-#include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/toolbar/app_menu.h"
@@ -109,17 +106,10 @@ void Ligar(views::Button* logo, BrowserWindowInterface* browser) {
   MenuDoLogo* menu = logo->SetProperty(
       kMenuDoLogoKey, std::make_unique<MenuDoLogo>(logo, browser));
   logo->SetCallback(base::BindRepeating(
-      [](MenuDoLogo* menu, BrowserWindowInterface* browser,
-         const ui::Event& event) {
-        // Recolhida, o logo continua abrindo a lateral.
-        auto* estado = tabs::VerticalTabStripStateController::From(browser);
-        if (estado && estado->IsCollapsed()) {
-          chrome::ExecuteCommand(browser, IDC_TOGGLE_VERTICAL_TABS_COLLAPSE);
-          return;
-        }
+      [](MenuDoLogo* menu, const ui::Event& event) {
         menu->Abrir(event.IsKeyEvent());
       },
-      base::Unretained(menu), base::Unretained(browser)));
+      base::Unretained(menu)));
 }
 
 bool Abrir(BrowserWindowInterface* browser, bool pelo_teclado) {

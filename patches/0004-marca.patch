@@ -92,10 +92,71 @@ index e039d51157..c38cbf4870 100644
    if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir)) {
      return false;
 diff --git i/chrome/browser/shell_integration_linux.cc w/chrome/browser/shell_integration_linux.cc
-index 1a0f12ac33..f9a5221fb1 100644
+index 1a0f12ac33..74fa27f4e9 100644
 --- i/chrome/browser/shell_integration_linux.cc
 +++ w/chrome/browser/shell_integration_linux.cc
-@@ -581,7 +581,8 @@ std::string GetIconName() {
+@@ -16,6 +16,7 @@
+ #include <optional>
+ #include <sstream>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+@@ -145,6 +146,27 @@ bool SetDefaultWebClient(const std::string& scheme) {
+ #endif
+ }
+ 
++// navegador: no Omarchy, o XDG pode apontar para o lançador que encaminha
++// os links. Consulte o mesmo destino que o lançador usa.
++bool IsDefaultViaOmarchy(std::string_view desktop_name) {
++  const base::FilePath helper("/usr/bin/omarchy-cmd-default-browser");
++  if (!base::PathExists(helper)) {
++    return false;
++  }
++
++  std::string handler;
++  if (!base::GetAppOutput({kXdgSettings, "get", kXdgSettingsDefaultBrowser},
++                          &handler) ||
++      base::TrimWhitespaceASCII(handler, base::TRIM_ALL) !=
++          "omarchy-browser.desktop") {
++    return false;
++  }
++
++  std::string browser;
++  return base::GetAppOutput(base::CommandLine(helper), &browser) &&
++         base::TrimWhitespaceASCII(browser, base::TRIM_ALL) == desktop_name;
++}
++
+ // If |scheme| is empty this function checks if Chrome is the default browser,
+ // otherwise it checks if Chrome is the default handler application for
+ // |scheme|.
+@@ -167,7 +189,8 @@ shell_integration::DefaultWebClientState GetIsDefaultWebClient(
+     argv.push_back(kXdgSettingsDefaultSchemeHandler);
+     argv.push_back(scheme);
+   }
+-  argv.push_back(chrome::GetDesktopName(env.get()));
++  const std::string desktop_name = chrome::GetDesktopName(env.get());
++  argv.push_back(desktop_name);
+ 
+   std::string reply;
+   int success_code;
+@@ -180,9 +203,11 @@ shell_integration::DefaultWebClientState GetIsDefaultWebClient(
+   }
+ 
+   // Allow any reply that starts with "yes".
+-  return base::StartsWith(reply, "yes", base::CompareCase::SENSITIVE)
+-             ? shell_integration::IS_DEFAULT
+-             : shell_integration::NOT_DEFAULT;
++  if (base::StartsWith(reply, "yes", base::CompareCase::SENSITIVE) ||
++      (scheme.empty() && IsDefaultViaOmarchy(desktop_name))) {
++    return shell_integration::IS_DEFAULT;
++  }
++  return shell_integration::NOT_DEFAULT;
+ #endif
+ }
+ 
+@@ -581,7 +606,8 @@ std::string GetIconName() {
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
    return "google-chrome";
  #else  // BUILDFLAG(CHROMIUM_BRANDING)

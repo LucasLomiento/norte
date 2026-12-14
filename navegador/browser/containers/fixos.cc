@@ -32,7 +32,6 @@ constexpr char kId[] = "id";
 constexpr char kUrl[] = "url";
 constexpr char kTitulo[] = "titulo";
 constexpr char kNome[] = "nome";
-constexpr char kAberta[] = "aberta";
 constexpr char kItens[] = "itens";
 
 constexpr char kPrefixoFavoritos[] = "favoritos:";
@@ -211,7 +210,6 @@ std::optional<Entrada> EntradaDe(const base::Value& valor) {
     pasta.pasta = true;
     const std::string* nome = dict->FindString(kNome);
     pasta.nome = nome ? *nome : std::string();
-    pasta.aberta = dict->FindBool(kAberta).value_or(true);
     for (const base::Value& item : *itens) {
       if (std::optional<Entrada> dentro = EntradaDe(item)) {
         pasta.itens.push_back(std::move(*dentro));
@@ -464,7 +462,6 @@ std::string CriarPasta(Profile* profile,
   base::DictValue pasta;
   pasta.Set(kId, id);
   pasta.Set(kNome, nome);
-  pasta.Set(kAberta, true);
   pasta.Set(kItens, base::ListValue());
   ScopedDictPrefUpdate update(Prefs(profile), kFixosPref);
   base::ListValue* destino = &ListaDoEspaco(update.Get(), espaco);
@@ -476,7 +473,6 @@ std::string CriarPasta(Profile* profile,
         lugar->nivel + 2 > kNiveisDePasta) {
       return std::string();
     }
-    de_fora->GetDict().Set(kAberta, true);
     destino = de_fora->GetDict().FindList(kItens);
   }
   destino->Append(std::move(pasta));
@@ -489,13 +485,6 @@ void RenomearPasta(Profile* profile,
   ScopedDictPrefUpdate update(Prefs(profile), kFixosPref);
   if (std::optional<Lugar> lugar = Achar(update.Get(), id)) {
     (*lugar->lista)[lugar->indice].GetDict().Set(kNome, nome);
-  }
-}
-
-void AbrirPasta(Profile* profile, std::string_view id, bool aberta) {
-  ScopedDictPrefUpdate update(Prefs(profile), kFixosPref);
-  if (std::optional<Lugar> lugar = Achar(update.Get(), id)) {
-    (*lugar->lista)[lugar->indice].GetDict().Set(kAberta, aberta);
   }
 }
 

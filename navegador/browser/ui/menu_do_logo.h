@@ -3,8 +3,8 @@
 // do Dia), e a barra de navegação não tem "⋮" nem avatar. Os perfis ficam no
 // submenu "Perfil" do mesmo menu.
 //
-// O botão do logo é o de recolher a lateral do Chromium (que já mostra o
-// logo); recolher continua no clique direito e no Ctrl+Shift+L.
+// Um clique abre o menu tanto na lateral fixa quanto na flutuante.
+// O clique direito e o Ctrl+S continuam permitindo recolher a lateral.
 //
 // Compilado dentro de //chrome/browser/ui:ui (precisa do AppMenu e da
 // BrowserView, que moram lá).
