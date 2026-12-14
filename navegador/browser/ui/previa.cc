@@ -438,7 +438,7 @@ class Previa : public content::WebContentsDelegate,
       const content::OpenURLParams& params,
       base::OnceCallback<void(content::NavigationHandle&)>
           navigation_handle_callback) override {
-    if (params.disposition == WindowOpenDisposition::CURRENT_TAB) {
+    if (params.disposition == WindowOpenDisposition::kCurrentTab) {
       content::NavigationController::LoadURLParams carregar(params);
       source->GetController().LoadURLWithParams(carregar);
       return source;
@@ -451,11 +451,11 @@ class Previa : public content::WebContentsDelegate,
       return nullptr;
     }
     nav.source_contents = origem_;
-    if (nav.disposition == WindowOpenDisposition::NEW_WINDOW ||
-        nav.disposition == WindowOpenDisposition::NEW_POPUP) {
-      nav.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    if (nav.disposition == WindowOpenDisposition::kNewWindow ||
+        nav.disposition == WindowOpenDisposition::kNewPopup) {
+      nav.disposition = WindowOpenDisposition::kNewForegroundTab;
     }
-    if (nav.disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB) {
+    if (nav.disposition == WindowOpenDisposition::kNewForegroundTab) {
       FecharDepois(browser_);
     }
     Navigate(&nav);
@@ -477,12 +477,12 @@ class Previa : public content::WebContentsDelegate,
     }
     NavigateParams nav(browser_, std::move(new_contents));
     nav.source_contents = origem_;
-    nav.disposition = disposition == WindowOpenDisposition::NEW_POPUP
+    nav.disposition = disposition == WindowOpenDisposition::kNewPopup
                           ? disposition
-                          : WindowOpenDisposition::NEW_FOREGROUND_TAB;
+                          : WindowOpenDisposition::kNewForegroundTab;
     nav.window_features = window_features;
     nav.user_gesture = user_gesture;
-    if (nav.disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB) {
+    if (nav.disposition == WindowOpenDisposition::kNewForegroundTab) {
       FecharDepois(browser_);
     }
     Navigate(&nav);
@@ -676,8 +676,19 @@ void FecharDepois(BrowserWindowInterface* browser) {
   // Some esmaecendo; o resto (a página) é destruído fora do evento, depois
   // que a animação termina (e um quadro de folga).
   const base::TimeDelta tempo = it->second->EsconderAnimado();
+  // Só esta prévia: se a pessoa abrir outra (Shift+clique de novo) antes de
+  // a animação acabar, o fechar atrasado fechava a nova. O ponteiro só
+  // serve pra comparar (a nova nasce antes de a antiga ser apagada).
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE, base::BindOnce(&Fechar, browser),
+      FROM_HERE,
+      base::BindOnce(
+          [](BrowserWindowInterface* browser, const void* qual) {
+            auto it = Previas().find(browser);
+            if (it != Previas().end() && it->second.get() == qual) {
+              Fechar(browser);
+            }
+          },
+          browser, static_cast<const void*>(it->second.get())),
       tempo.is_zero() ? base::TimeDelta() : tempo + base::Milliseconds(16));
 }
 
