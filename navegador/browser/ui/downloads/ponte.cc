@@ -18,6 +18,11 @@ AvisoDeProgresso& Avisos() {
   return *aviso;
 }
 
+AvisoDeInicio& Inicios() {
+  static base::NoDestructor<AvisoDeInicio> aviso;
+  return *aviso;
+}
+
 }  // namespace
 
 void DefinirAncora(AncoraDaJanela ancora) {
@@ -40,6 +45,16 @@ void AvisarProgresso(BrowserWindowInterface* browser,
                      const Progresso& progresso) {
   if (Avisos()) {
     Avisos().Run(browser, progresso);
+  }
+}
+
+void DefinirAvisoDeInicio(AvisoDeInicio aviso) {
+  Inicios() = std::move(aviso);
+}
+
+void AvisarInicio(BrowserWindowInterface* browser) {
+  if (Inicios()) {
+    Inicios().Run(browser);
   }
 }
 

@@ -377,10 +377,11 @@ class CabecalhoDaPasta : public views::Button {
   METADATA_HEADER(CabecalhoDaPasta, views::Button)
 
  public:
-  CabecalhoDaPasta(const Entrada& pasta,
+  CabecalhoDaPasta(const std::string& nome,
+                   bool aberta,
                    int recuo,
                    base::RepeatingClosure alternar)
-      : views::Button(std::move(alternar)), aberta_(pasta.aberta) {
+      : views::Button(std::move(alternar)), aberta_(aberta) {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal,
         gfx::Insets::TLBR(0, 8 + recuo, 0, 8), 8));
@@ -389,7 +390,7 @@ class CabecalhoDaPasta : public views::Button {
     icone_ = AddChildView(std::make_unique<views::ImageView>());
     icone_->SetCanProcessEventsWithinSubtree(false);
     nome_ = AddChildView(
-        std::make_unique<views::Label>(base::UTF8ToUTF16(pasta.nome)));
+        std::make_unique<views::Label>(base::UTF8ToUTF16(nome)));
     nome_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     nome_->SetElideBehavior(gfx::ELIDE_TAIL);
     nome_->SetFontList(gfx::FontList().DeriveWithSizeDelta(
@@ -399,8 +400,7 @@ class CabecalhoDaPasta : public views::Button {
     seta_ = AddChildView(std::make_unique<views::ImageView>());
     seta_->SetCanProcessEventsWithinSubtree(false);
     SetPreferredSize(gfx::Size(0, kAlturaLinha));
-    GetViewAccessibility().SetName(u"Pasta " +
-                                   base::UTF8ToUTF16(pasta.nome));
+    GetViewAccessibility().SetName(u"Pasta " + base::UTF8ToUTF16(nome));
     SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
   }
 
@@ -797,7 +797,7 @@ class AreaDeFixos : public views::View,
         Fixar(Perfil(), EspacoAtual(), EnderecoDaAba(aba),
               TituloParaFixar(aba), destino);
     if (!destino.empty()) {
-      AbrirPasta(Perfil(), destino, true);
+      DefinirPastaAberta(destino, true);
     }
     Ligar(aba, id);
     InvalidarLista();
@@ -1153,11 +1153,8 @@ class AreaDeFixos : public views::View,
       case kNovaSubpasta:
         PedirNome(browser_, u"Nova pasta", u"Pasta",
                   base::BindOnce(
-                      [](Profile* perfil, std::string espaco,
-                         std::string dentro, const std::string& nome) {
-                        CriarPasta(perfil, espaco, nome, dentro);
-                      },
-                      perfil, EspacoAtual(),
+                      &AreaDeFixos::CriarPastaNaLateral,
+                      weak_factory_.GetWeakPtr(), EspacoAtual(),
                       command_id == kNovaSubpasta ? id : std::string()));
         return;
       case kDesafixarCmd:
@@ -1197,9 +1194,8 @@ class AreaDeFixos : public views::View,
       }
     }
     const size_t i = command_id - kPrimeiraPasta;
-    if (i < pastas_.size()) {
-      MoverParaPasta(perfil, id, pastas_[i]);
-      AbrirPasta(perfil, pastas_[i], true);
+    if (i < pastas_.size() && MoverParaPasta(perfil, id, pastas_[i])) {
+      DefinirPastaAberta(pastas_[i], true);
     }
   }
 
@@ -1310,6 +1306,28 @@ class AreaDeFixos : public views::View,
     }
   }
 
+  void DefinirPastaAberta(const std::string& id, bool aberta) {
+    if (aberta) {
+      pastas_abertas_.insert(id);
+    } else {
+      pastas_abertas_.erase(id);
+    }
+    ReconstruirDepois();
+  }
+
+  void CriarPastaNaLateral(const std::string& espaco,
+                          const std::string& dentro,
+                          const std::string& nome) {
+    const std::string id = CriarPasta(Perfil(), espaco, nome, dentro);
+    if (id.empty()) {
+      return;
+    }
+    if (!dentro.empty()) {
+      DefinirPastaAberta(dentro, true);
+    }
+    DefinirPastaAberta(id, true);
+  }
+
   void FixarNaPastaNova(tabs::TabHandle aba, const std::string& nome) {
     tabs::TabInterface* tab = aba.Get();
     const int index = tab ? model_->GetIndexOfTab(tab) : TabStripModel::kNoTab;
@@ -1339,8 +1357,8 @@ class AreaDeFixos : public views::View,
   void AbrirSite(const Site& site, bool ativar) {
     NavigateParams params(browser_, site.url,
                           ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-    params.disposition = ativar ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-                                : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+    params.disposition = ativar ? WindowOpenDisposition::kNewForegroundTab
+                                : WindowOpenDisposition::kNewBackgroundTab;
     Navigate(&params);
     content::WebContents* aba = params.navigated_or_inserted_contents;
     if (!aba) {
@@ -1495,19 +1513,17 @@ class AreaDeFixos : public views::View,
         AdicionarSite(entrada.site, nivel, pasta);
         continue;
       }
-      tem_pasta_fechada_ |= !entrada.aberta;
+      const bool aberta = pastas_abertas_.contains(entrada.id);
+      tem_pasta_fechada_ |= !aberta;
       auto* cabecalho = AddChildView(std::make_unique<CabecalhoDaPasta>(
-          entrada, nivel * kRecuoDaPasta,
-          base::BindRepeating(
-              [](Profile* perfil, std::string id, bool aberta) {
-                AbrirPasta(perfil, id, !aberta);
-              },
-              Perfil(), entrada.id, entrada.aberta)));
+          entrada.nome, aberta, nivel * kRecuoDaPasta,
+          base::BindRepeating(&AreaDeFixos::DefinirPastaAberta,
+                              base::Unretained(this), entrada.id, !aberta)));
       cabecalho->set_context_menu_controller(this);
       ids_[cabecalho] = entrada.id;
       niveis_[cabecalho] = nivel;
       pais_[cabecalho] = pasta;
-      if (entrada.aberta) {
+      if (aberta) {
         AdicionarEntradas(entrada.itens, nivel + 1, entrada.id, site_ativo);
       } else {
         JuntarSites(entrada, em_pasta_fechada_);
@@ -1796,6 +1812,9 @@ class AreaDeFixos : public views::View,
   base::TimeTicks quando_ultimo_clique_;
   bool atualizacao_pendente_ = false;
   bool conversao_pendente_ = false;
+  // Cada janela começa com todas as pastas fechadas. Os ids são únicos
+  // entre espaços, então trocar de espaço preserva as escolhas da janela.
+  std::set<std::string> pastas_abertas_;
   bool tem_pasta_fechada_ = false;
   // Os sites dentro de pastas fechadas, e o que está à vista por ser o da
   // aba ativa (um só: a aba ativa é uma).
@@ -1954,7 +1973,7 @@ class AreaDeFixos : public views::View,
     const std::string outro = ids_[vizinho_];
     if (onde_ == Onde::kDentro) {
       if (MoverParaPasta(Perfil(), id, outro)) {
-        AbrirPasta(Perfil(), outro, true);
+        DefinirPastaAberta(outro, true);
       }
     } else {
       Posicionar(Perfil(), id, outro, onde_ == Onde::kDepois);
@@ -2009,7 +2028,7 @@ class AreaDeFixos : public views::View,
         Posicionar(perfil, id, outro, onde == Onde::kDepois);
       } else if (onde == Onde::kDentro) {
         id = Fixar(perfil, espaco, url, titulo, outro);
-        AbrirPasta(perfil, outro, true);
+        DefinirPastaAberta(outro, true);
       } else {
         id = FixarPerto(perfil, espaco, url, titulo, outro,
                         onde == Onde::kDepois);
