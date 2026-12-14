@@ -37,6 +37,12 @@ void DefinirAvisoDeProgresso(AvisoDeProgresso aviso);
 void AvisarProgresso(BrowserWindowInterface* browser,
                      const Progresso& progresso);
 
+// Um download começou na janela (quando o Chromium faria a animação dele no
+// botão da barra): com a lateral escondida, o botão solta o cometa.
+using AvisoDeInicio = base::RepeatingCallback<void(BrowserWindowInterface*)>;
+void DefinirAvisoDeInicio(AvisoDeInicio aviso);
+void AvisarInicio(BrowserWindowInterface* browser);
+
 }  // namespace navegador::downloads
 
 #endif  // NAVEGADOR_BROWSER_UI_DOWNLOADS_PONTE_H_

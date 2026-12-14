@@ -35,7 +35,7 @@ namespace navegador::fixos {
 
 // { "<id do espaço>": [ site | pasta ] }, na ordem da lateral.
 //   site:  { "id", "url", "titulo" }
-//   pasta: { "id", "nome", "aberta", "itens": [ site | pasta ] }
+//   pasta: { "id", "nome", "itens": [ site | pasta ] }
 inline constexpr char kFixosPref[] = "navegador.espacos.fixos";
 // Pastas dentro de pastas: no máximo 5 numa fila (cada uma recua os itens
 // dela na lateral).
@@ -62,7 +62,6 @@ struct Entrada {
   bool pasta = false;
   Site site;  // só quando !pasta
   std::string nome;  // pasta
-  bool aberta = true;  // pasta
   std::vector<Entrada> itens;  // pasta: sites e pastas
 };
 
@@ -142,7 +141,6 @@ std::string CriarPasta(Profile* profile,
                        std::string_view nome,
                        std::string_view dentro = {});
 void RenomearPasta(Profile* profile, std::string_view id, std::string_view nome);
-void AbrirPasta(Profile* profile, std::string_view id, bool aberta);
 void RenomearSite(Profile* profile,
                   std::string_view id,
                   std::string_view titulo);

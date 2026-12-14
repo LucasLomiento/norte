@@ -11,7 +11,7 @@ index eba3af23a2..ce0757e62f 100644
      ]
      if (is_mac) {
 diff --git i/chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.cc w/chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.cc
-index 10b7682418..220a01d6d0 100644
+index 10b7682418..77cded3668 100644
 --- i/chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.cc
 +++ w/chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.cc
 @@ -4,6 +4,8 @@
@@ -36,7 +36,22 @@ index 10b7682418..220a01d6d0 100644
    auto* container = GetPinnedToolbarActions(browser_view_);
    if (!container) {
      return;
-@@ -228,6 +236,16 @@ void DownloadToolbarUIController::UpdateDownloadIcon(
+@@ -178,7 +186,13 @@ void DownloadToolbarUIController::UpdateDownloadIcon(
+   // Whether to update the icon after processing any changes.
+   bool update_icon = false;
+ 
+-  if (updates.show_animation && show_download_started_animation_) {
++  // navegador: com o botão na lateral, quem avisa que o download começou é
++  // o Norte (o cometa até o canto, com a lateral escondida;
++  // navegador/browser/ui/downloads/cometa.*).
++  if (updates.show_animation && show_download_started_animation_ &&
++      navegador::downloads::TemBotaoNaLateral()) {
++    navegador::downloads::AvisarInicio(browser_view_->browser());
++  } else if (updates.show_animation && show_download_started_animation_) {
+     has_pending_download_started_animation_ = true;
+     if (auto* container = GetPinnedToolbarActions(browser_view_)) {
+       container->PostOrQueueActionAfterAnimation(base::BindOnce(
+@@ -228,6 +242,16 @@ void DownloadToolbarUIController::UpdateDownloadIcon(
      UpdateIcon();
      redraw_progress_soon_ = false;
    }
@@ -53,7 +68,7 @@ index 10b7682418..220a01d6d0 100644
  }
  
  void DownloadToolbarUIController::AnnounceAccessibleAlertNow(
-@@ -609,6 +627,20 @@ void DownloadToolbarUIController::ShowBubble(
+@@ -609,6 +633,20 @@ void DownloadToolbarUIController::ShowBubble(
      return;
    }
  
@@ -74,7 +89,7 @@ index 10b7682418..220a01d6d0 100644
    auto* container = GetPinnedToolbarActions(browser_view_);
    if (!container) {
      return;
-@@ -644,8 +676,15 @@ void DownloadToolbarUIController::OnBubbleAnchorAssembled(
+@@ -644,8 +682,15 @@ void DownloadToolbarUIController::OnBubbleAnchorAssembled(
            ImmersiveModeController::ANIMATE_REVEAL_YES);
      }
    }
