@@ -964,10 +964,47 @@ index 46dea46282..d5205e33dd 100644
  }
  
 diff --git i/chrome/browser/ui/views/frame/browser_frame_view_linux.cc w/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
-index 474b8356af..4ac1bdde83 100644
+index 474b8356af..2f9c6fa9ab 100644
 --- i/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
 +++ w/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
-@@ -125,17 +125,10 @@ int BrowserFrameViewLinux::NonClientHitTest(const gfx::Point& point) {
+@@ -8,6 +8,7 @@
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/frame/browser_native_widget_aura_linux.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "navegador/browser/containers/espacos_dados.h"
+ #include "ui/base/hit_test.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/gfx/geometry/insets_f.h"
+@@ -43,6 +44,14 @@ BrowserFrameViewLinux::BrowserFrameViewLinux(
+ BrowserFrameViewLinux::~BrowserFrameViewLinux() = default;
+ 
+ gfx::Insets BrowserFrameViewLinux::RestoredMirroredFrameBorderInsets() const {
++  // navegador: com os botões desligados a moldura é condensada mesmo
++  // fora de tela cheia (OpaqueBrowserFrameView::IsFrameCondensed). Não
++  // descontar uma sombra que o layout não reservou: no Wayland o recorte
++  // levava junto as bordas que revelam a lateral e a barra escondidas.
++  if (!navegador::espacos::MostrarBotoesDaJanela(
++          GetBrowserView()->GetProfile())) {
++    return gfx::Insets();
++  }
+   return layout_->RestoredMirroredFrameBorderInsets();
+ }
+ 
+@@ -51,10 +60,9 @@ gfx::Insets BrowserFrameViewLinux::GetInputInsets() const {
+ }
+ 
+ SkRRect BrowserFrameViewLinux::GetRestoredClipRegion() const {
+-  gfx::InsetsF border =
+-      ShouldDrawRestoredFrameShadow()
+-          ? gfx::InsetsF(layout_->RestoredMirroredFrameBorderInsets())
+-          : gfx::InsetsF();
++  gfx::InsetsF border = ShouldDrawRestoredFrameShadow()
++                            ? gfx::InsetsF(RestoredMirroredFrameBorderInsets())
++                            : gfx::InsetsF();
+   float radius = GetRestoredCornerRadiusDip();
+   return views::GetRestoredClipRegion(
+       gfx::RectF(GetLocalBounds()), border,
+@@ -125,17 +133,10 @@ int BrowserFrameViewLinux::NonClientHitTest(const gfx::Point& point) {
  }
  
  float BrowserFrameViewLinux::GetRestoredCornerRadiusDip() const {
@@ -989,7 +1026,7 @@ index 474b8356af..4ac1bdde83 100644
  }
  
  int BrowserFrameViewLinux::GetTranslucentTopAreaHeight() const {
-@@ -191,12 +184,13 @@ BrowserLayoutParams BrowserFrameViewLinux::GetBrowserLayoutParams() const {
+@@ -191,12 +192,13 @@ BrowserLayoutParams BrowserFrameViewLinux::GetBrowserLayoutParams() const {
  
  bool BrowserFrameViewLinux::CaptionButtonsOnLeadingEdge() const {
    auto* const provider = views::WindowButtonOrderProvider::GetInstance();
@@ -1064,7 +1101,7 @@ index 184614e93d..8590627756 100644
    SetPaintToLayer(ui::LAYER_SOLID_COLOR);
    SetProperty(views::kElementIdentifierKey, kContentsWebViewElementId);
 diff --git i/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc w/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index b1ea4a69f4..502faa1da5 100644
+index b1ea4a69f4..76fd98b701 100644
 --- i/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ w/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -4,6 +4,13 @@
@@ -1111,10 +1148,19 @@ index b1ea4a69f4..502faa1da5 100644
    return info;
  }
  
-@@ -973,10 +996,38 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -973,16 +996,35 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
                                 GetVerticalTabStripContentOverlap();
        params.InsetHorizontal(inset_amount, /*leading=*/true);
  
+-      // Let the vertical tab strip animate out over the content.
+-      if (vertical_tab_strip_animation.current_motion) {
+-        clip_content_for_animation =
+-            vertical_tab_strip_animation.is_expanding_or_collapsing();
+-        unclipped_contents_region.Inset(
+-            gfx::Insets::TLBR(0, tabs::kVerticalTabStripCollapsedWidth, 0, 0));
+-      } else {
+-        unclipped_contents_region.Inset(gfx::Insets::TLBR(
+-            0, horizontal_layout.vertical_tab_strip_width, 0, 0));
 +      // navegador: barra de navegação + página num cartão com margem até a
 +      // borda da janela (visual do Dia).
 +      // A espessura é escolhida nas Configurações do Navegador (Aparência).
@@ -1138,21 +1184,16 @@ index b1ea4a69f4..502faa1da5 100644
 +            base::ClampRound(
 +                (moldura - navegador::visual::kLateralRecolhida) * recolhida);
 +        params.Inset(gfx::Insets::TLBR(moldura, esquerda, moldura, moldura));
-+      }
+       }
 +
-       // Let the vertical tab strip animate out over the content.
-+      // navegador: não. Recolhendo ou abrindo a lateral (Ctrl+S), a página
-+      // muda de largura junto com ela, a cada quadro, como ao arrastar a
-+      // borda da janela. Parada no lugar de recolhida (o Chromium), com a
-+      // lateral por cima, ela pulava pro lugar novo no começo de recolher e
-+      // no fim de abrir.
-       if (vertical_tab_strip_animation.current_motion) {
--        clip_content_for_animation =
--            vertical_tab_strip_animation.is_expanding_or_collapsing();
-         unclipped_contents_region.Inset(
-             gfx::Insets::TLBR(0, tabs::kVerticalTabStripCollapsedWidth, 0, 0));
-       } else {
-@@ -1003,10 +1054,11 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
++      // navegador: mesmo com o topo sendo recortado, a página acompanha
++      // a lateral e mantém as duas margens do cartão. Usar a largura da
++      // lateral recolhida aqui fazia o conteúdo saltar no modo foco.
++      unclipped_contents_region = params.visual_client_area;
+     }
+     layout.AddChild(views().vertical_tab_strip_region_view,
+                     vertical_tab_strip_bounds,
+@@ -1003,10 +1045,11 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
    if (IsParentedTo(views().vertical_tab_strip_top_corner,
                     views().browser_view)) {
      gfx::Rect corner_bounds;
@@ -1165,7 +1206,7 @@ index b1ea4a69f4..502faa1da5 100644
  
      // The top corner is drawn when the tabstrip goes all the way to the top.
      if (top_corner_visible) {
-@@ -1026,10 +1078,11 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1026,10 +1069,11 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
    if (IsParentedTo(views().vertical_tab_strip_bottom_corner,
                     views().browser_view)) {
      gfx::Rect corner_bounds;
@@ -1178,52 +1219,50 @@ index b1ea4a69f4..502faa1da5 100644
      if (bottom_corner_visible) {
        auto preferred =
            views().vertical_tab_strip_bottom_corner->GetPreferredSize();
-@@ -1045,6 +1098,33 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1045,6 +1089,32 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
                      bottom_corner_visible);
    }
  
-+  // navegador: quanto da barra escondida (Ctrl+Shift+S) desceu por cima da
-+  // página, em px (0 = layout normal). A barra aparece descendo por cima da
-+  // página, que não muda de tamanho (fica recortada no alto, mais abaixo),
-+  // como a lateral flutuante: o contêiner tem a altura já revelada e recorta
-+  // a barra e os favoritos, deslocados pra cima. Devolve se sobrepôs (aí a
-+  // página não desce).
++  // navegador: o contêiner recorta a barra e os favoritos enquanto
++  // descem. Só a parte fixa empurra a página. Pelo ponteiro ou Ctrl+L,
++  // a barra flutua por cima dela.
 +  int topo_sobreposto = 0;
-+  const auto SobreporBarra = [&](ProposedLayout& top_container_layout) {
++  int topo_em_movimento = 0;
++  const auto AjustarBarra = [&](ProposedLayout& top_container_layout) {
 +    const auto* browser_view =
 +        views::AsViewClass<BrowserView>(views().browser_view);
-+    const std::optional<double> revelada =
-+        browser_view ? navegador::barra::Sobreposta(browser_view)
++    const auto revelada =
++        browser_view ? navegador::barra::Revelada(browser_view)
 +                     : std::nullopt;
 +    // Com uma faixa de aviso (infobar) aberta, ela ficaria por cima da barra:
 +    // a barra empurra a página, como sem a barra escondida.
 +    if (!revelada || delegate().IsInfobarVisible()) {
-+      return false;
++      return;
 +    }
 +    const int altura = top_container_layout.bounds.height();
-+    topo_sobreposto = base::ClampRound(altura * *revelada);
++    const int visivel = base::ClampRound(altura * revelada->visivel);
++    topo_em_movimento = base::ClampRound(altura * revelada->empurra);
++    topo_sobreposto = visivel - topo_em_movimento;
 +    for (auto& [filho, filho_layout] : top_container_layout.children) {
-+      filho_layout.bounds.Offset(0, topo_sobreposto - altura);
++      filho_layout.bounds.Offset(0, visivel - altura);
 +    }
-+    top_container_layout.bounds.set_height(topo_sobreposto);
-+    return true;
++    top_container_layout.bounds.set_height(visivel);
 +  };
 +
    // When the tabstrip isn't at the top or in constrained widths, the top
    // container is laid out before all side panels.
    if (horizontal_layout.force_top_container_to_top &&
-@@ -1060,7 +1140,9 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1060,7 +1130,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
          top_container_layout, top_container_params, needs_exclusion);
      top_container_layout.bounds =
          GetTopContainerBoundsInParent(top_container_local_bounds, params);
 -    params.SetTop(top_container_layout.bounds.bottom());
-+    if (!SobreporBarra(top_container_layout)) {
-+      params.SetTop(top_container_layout.bounds.bottom());
-+    }
++    AjustarBarra(top_container_layout);
++    params.SetTop(top_container_layout.bounds.bottom() - topo_sobreposto);
  
      // Possibly bump the leading margin of the top container out to cover the
      // caption buttons, leaving all of the child views in the same absolute
-@@ -1081,7 +1163,14 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1081,7 +1152,14 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
    ProposedLayout* main_background_layout = nullptr;
    if (IsParentedTo(views().main_background_region, views().browser_view)) {
      gfx::Rect main_background_bounds;
@@ -1239,18 +1278,17 @@ index b1ea4a69f4..502faa1da5 100644
        // In the future this should just be a 1px shim to avoid covering
        // transparency in the frame/tab strip, instead of extending the entire
        // background to the window edge.
-@@ -1192,7 +1281,9 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1192,7 +1270,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
          params.InLocalCoordinates(params.visual_client_area), needs_exclusion);
      top_container_layout.bounds =
          GetTopContainerBoundsInParent(top_container_local_bounds, params);
 -    params.SetTop(top_container_layout.bounds.bottom());
-+    if (!SobreporBarra(top_container_layout)) {
-+      params.SetTop(top_container_layout.bounds.bottom());
-+    }
++    AjustarBarra(top_container_layout);
++    params.SetTop(top_container_layout.bounds.bottom() - topo_sobreposto);
    }
  
    // Lay out infobar container.
-@@ -1241,7 +1332,15 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1241,7 +1320,15 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      const bool include_trailing_inset =
          separator_info.shadow_box ||
          !(horizontal_layout.has_side_panel() && !side_panel_leading);
@@ -1267,16 +1305,40 @@ index b1ea4a69f4..502faa1da5 100644
      const int panel_side_inset =
          base::ClampRound((1.0 - side_panel_reveal_amount) * default_inset);
  
-@@ -1293,6 +1392,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1257,11 +1344,12 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   // bounds. This is to make optimizations during animations e.g. avoid
+   // repositioning status bubble.
+   const bool is_origin_changing =
++      topo_em_movimento > 0 ||
+       (side_panel_is_animating && !views().side_panel->IsRightAligned()) ||
+       (vertical_tab_strip_animation.is_expanding_or_collapsing() &&
+        !base::i18n::IsRTL());
+   views().multi_contents_view->SetIsAnimatingContent(
+-      side_panel_is_animating ||
++      topo_em_movimento > 0 || side_panel_is_animating ||
+           vertical_tab_strip_animation.is_expanding_or_collapsing(),
+       is_origin_changing);
+ 
+@@ -1293,12 +1381,18 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
                                  params.visual_client_area.height()));
  
    // Maybe expand and clip the web contents to avoid issues during animation.
-+  // navegador: e com a barra escondida descendo por cima da página.
-+  clip_content_for_animation |= topo_sobreposto > 0;
++  // navegador: a barra fixa desloca a página sem redimensioná-la por quadro.
++  clip_content_for_animation |= topo_sobreposto > 0 || topo_em_movimento > 0;
    if (browser_animations::GetPanelAnimationType() ==
        browser_animations::PanelAnimationType::kClipAndSingleReflow) {
      if (clip_content_for_animation) {
-@@ -1315,6 +1416,13 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+       // Vertical span is whatever it is, minus any shadow overlay insets.
+       unclipped_contents_region.set_y(contents_layout.bounds.y());
+       unclipped_contents_region.set_height(contents_layout.bounds.height());
++      // navegador: enquanto acompanha a barra fixa, a página conserva a
++      // altura que tem sem ela, com a sobra recortada embaixo.
++      unclipped_contents_region.Outset(
++          gfx::Outsets::TLBR(0, 0, topo_em_movimento, 0));
+       if (side_panel_is_animating) {
+         // During animation, want the vertical extent of the contents region to
+         // be the exact extent that the contents will reach in the fully-closed
+@@ -1315,6 +1409,13 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
        // Avoid cases where these areas are somehow misaligned (shouldn't happen,
        // but want to avoid visual artifacts if they are).
        contents_layout.bounds.Intersect(unclipped_contents_region);
@@ -1290,7 +1352,7 @@ index b1ea4a69f4..502faa1da5 100644
        const auto clip_insets =
            unclipped_contents_region.InsetsFrom(contents_layout.bounds);
  
-@@ -1334,6 +1442,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1334,6 +1435,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      }
    }
  
@@ -1313,7 +1375,7 @@ index b1ea4a69f4..502faa1da5 100644
    // Make final visual adjustments required for child views to paint.
    if (layout_data_->tab_strip_type == TabStripType::kVertical) {
      // Need to know the toolbar height relative to the tabstrip, so that
-@@ -1354,6 +1478,17 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1354,6 +1471,17 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
        // aligned with the tabstrip (which can happen in collapsed mode with
        // leading caption buttons).
        toolbar_height = toolbar_bounds->bottom() - tabstrip_bounds->y();
@@ -1331,7 +1393,7 @@ index b1ea4a69f4..502faa1da5 100644
  
        caption_button_width =
            base::ClampCeil(browser_params.leading_exclusion.content.width()) -
-@@ -1525,6 +1660,16 @@ void BrowserViewTabbedLayoutImpl::ConfigureTopContainerBackground(
+@@ -1525,6 +1653,16 @@ void BrowserViewTabbedLayoutImpl::ConfigureTopContainerBackground(
    // By default, this is just a flat background.
    CustomCornersBackground::Corners corners;
  
@@ -1348,7 +1410,7 @@ index b1ea4a69f4..502faa1da5 100644
    // Round top corners when `top_container` reaches the top edge of a
    // non-maximized, non-fullscreen window.
    if (layout_data_->window_state == WindowState::kNormal) {
-@@ -1647,6 +1792,39 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1647,6 +1785,39 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
            (1.0 - flyover_background_base_opacity) * frame_color.opacity +
            flyover_background_base_opacity * flyover_panel_opacity);
        vertical_tabs_background->SetPrimaryColor(vertical_tabs_background_color);
@@ -1388,7 +1450,7 @@ index b1ea4a69f4..502faa1da5 100644
      } else {
        vertical_tabs_background->SetPrimaryColor(frame_color);
      }
-@@ -1874,6 +2052,16 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1874,6 +2045,16 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
        break;
      }
      case TabStripType::kVertical: {
@@ -1610,10 +1672,10 @@ index f4aa111f2d..9c85578aa5 100644
  
  #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_SHADOW_FRAME_VIEW_H_
 diff --git i/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc w/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..022d0c102d 100644
+index 338178e75c..984a81c65b 100644
 --- i/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ w/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-@@ -4,6 +4,18 @@
+@@ -4,6 +4,19 @@
  
  #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
  
@@ -1622,6 +1684,7 @@ index 338178e75c..022d0c102d 100644
 +#include "navegador/browser/ui/espacos.h"
 +#include "navegador/browser/ui/fixos.h"
 +#include "navegador/browser/ui/menu_do_logo.h"
++#include "navegador/browser/ui/movimento.h"
 +#include "navegador/browser/ui/aba_nova.h"
 +#include "navegador/browser/ui/sinal_de_carga.h"
 +#include "ui/views/window/non_client_view.h"
@@ -1632,7 +1695,7 @@ index 338178e75c..022d0c102d 100644
  #include <algorithm>
  #include <optional>
  #include <utility>
-@@ -134,6 +146,9 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -134,6 +147,9 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
    SetPaintToLayer();
    // Because corners may be transparent, this must be set to false.
    layer()->SetFillsBoundsOpaquely(false);
@@ -1642,7 +1705,7 @@ index 338178e75c..022d0c102d 100644
  
    SetLayoutManager(std::make_unique<views::DelegatingLayoutManager>(this));
  
-@@ -165,6 +180,8 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -165,6 +181,8 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
  
    auto* const top_button_separator =
        content_area_view_->AddChildView(std::make_unique<FrameSeparator>());
@@ -1651,7 +1714,7 @@ index 338178e75c..022d0c102d 100644
    // The TopContainer handles the padding distance to the separator so that we
    // can control how far it is in the various states.
    top_button_separator->SetProperty(
-@@ -179,10 +196,12 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -179,10 +197,12 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
            base::BindRepeating(
                &VerticalTabStripRegionView::RecordNewTabButtonPressed,
                base::Unretained(this))));
@@ -1665,7 +1728,7 @@ index 338178e75c..022d0c102d 100644
    bottom_button_container_->SetProperty(
        views::kMarginsKey,
        gfx::Insets::TLBR(
-@@ -196,6 +215,20 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -196,6 +216,20 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
    // Views that go into the content area above
    // --------------
  
@@ -1686,7 +1749,7 @@ index 338178e75c..022d0c102d 100644
    resize_area_ = AddChildView(std::make_unique<views::ResizeArea>(this));
    resize_area_->SetProperty(views::kViewIgnoredByLayoutKey, true);
    resize_area_->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
-@@ -224,11 +257,13 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -224,11 +258,13 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
    shadow_frame_ = AddChildView(std::make_unique<ShadowFrameView>(
        kExpandOnHoverShadowElevation, kExpandOnHoverShadowAlpha));
    shadow_frame_->SetProperty(views::kViewIgnoredByLayoutKey, true);
@@ -1704,7 +1767,7 @@ index 338178e75c..022d0c102d 100644
  
    SetNotifyEnterExitOnChild(true);
  }
-@@ -345,17 +380,25 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+@@ -345,17 +381,25 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
    }
  
    // For any of the other children, absorb the click as non window caption.
@@ -1732,7 +1795,7 @@ index 338178e75c..022d0c102d 100644
        return false;
      }
    }
-@@ -409,9 +452,18 @@ void VerticalTabStripRegionView::AddedToWidget() {
+@@ -409,9 +453,18 @@ void VerticalTabStripRegionView::AddedToWidget() {
    if (GetFocusManager()) {
      GetFocusManager()->AddFocusChangeListener(&focus_listener_);
    }
@@ -1751,7 +1814,7 @@ index 338178e75c..022d0c102d 100644
    if (GetFocusManager()) {
      GetFocusManager()->RemoveFocusChangeListener(&focus_listener_);
    }
-@@ -503,7 +555,52 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+@@ -503,14 +556,65 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
  }
  
  void VerticalTabStripRegionView::Layout(PassKey) {
@@ -1805,7 +1868,21 @@ index 338178e75c..022d0c102d 100644
  
    // Manually position the resize area as it overlaps views handled by the flex
    // layout.
-@@ -591,6 +688,7 @@ bool VerticalTabStripRegionView::OnKeyPressed(const ui::KeyEvent& event) {
+   resize_area_->SetBoundsRect(gfx::Rect(bounds().right() - resize_area_width_,
+                                         0, resize_area_width_,
+                                         bounds().height()));
+-  resize_area_->SetVisible(organizer_panel_show_percent_ == 0.0);
++  // navegador: manter a regra de OnCollapseStateChanged. Reativar a alça
++  // a cada layout tomava dois dos três pixels que revelam a lateral.
++  resize_area_->SetVisible(
++      organizer_panel_show_percent_ == 0.0 &&
++      (!state_controller_->IsCollapsed() ||
++       !state_controller_->IsExpandOnHoverEnabled() ||
++       resize_area_->is_resizing()));
+   shadow_frame_->SetBoundsRect(GetLocalBounds());
+ 
+   // Ensure that we update the drop arrow position so that it does not render in
+@@ -591,6 +695,7 @@ bool VerticalTabStripRegionView::OnKeyPressed(const ui::KeyEvent& event) {
  }
  
  void VerticalTabStripRegionView::OnMouseEntered(const ui::MouseEvent& event) {
@@ -1813,7 +1890,7 @@ index 338178e75c..022d0c102d 100644
    if (mouse_exit_timer_.IsRunning()) {
      mouse_exit_timer_.Stop();
      return;
-@@ -599,6 +697,7 @@ void VerticalTabStripRegionView::OnMouseEntered(const ui::MouseEvent& event) {
+@@ -599,6 +704,7 @@ void VerticalTabStripRegionView::OnMouseEntered(const ui::MouseEvent& event) {
  }
  
  void VerticalTabStripRegionView::OnMouseMoved(const ui::MouseEvent& event) {
@@ -1821,7 +1898,7 @@ index 338178e75c..022d0c102d 100644
    if (mouse_exit_timer_.IsRunning()) {
      mouse_exit_timer_.Stop();
    }
-@@ -645,9 +744,203 @@ void VerticalTabStripRegionView::HandleMouseExited() {
+@@ -645,9 +751,219 @@ void VerticalTabStripRegionView::HandleMouseExited() {
      return;
    }
  #endif
@@ -1911,12 +1988,28 @@ index 338178e75c..022d0c102d 100644
 +
 +void VerticalTabStripRegionView::SaidaDaJanela::OnMouseEvent(
 +    ui::MouseEvent* event) {
-+  // Só a saída de verdade (o evento da plataforma, na janela raiz). Passar
-+  // da lateral pra página (outra janela do aura, a da página) também gera
-+  // saídas, mas nas janelas de dentro.
++  // Entre filhos da mesma janela o Aura sintetiza entradas e saídas.
++  if (event->IsSynthesized()) {
++    return;
++  }
++  // No Wayland, vindo da página o Views pode perder a entrada na
++  // lateral. Vindo de outra janela pode vir só a entrada, sem movimento.
++  // Nos dois casos a raiz ainda recebe o evento real da borda.
++  if ((event->type() == ui::EventType::kMouseMoved ||
++       event->type() == ui::EventType::kMouseEntered) &&
++      !lateral_->is_expanded_on_hover_ &&
++      lateral_->width() == tabs::kVerticalTabStripCollapsedWidth &&
++      lateral_->IsDrawn() &&
++      lateral_->ConvertRectToWidget(lateral_->GetLocalBounds())
++          .Contains(event->root_location()) &&
++      navegador::espacos::MostrarNaBorda(lateral_->Perfil())) {
++    lateral_->UpdateExpandOnHoverState(true);
++  }
++  // Pra recolher, vale também a saída real que chega num filho da raiz.
++  // Pra abrir ao passar da borda, só a saída da própria raiz.
 +  if (event->type() == ui::EventType::kMouseExited &&
-+      event->target() == lateral_->janela_observada_.get() &&
-+      !(event->flags() & ui::EF_IS_SYNTHESIZED)) {
++      (lateral_->is_expanded_on_hover_ ||
++       event->target() == lateral_->janela_observada_.get())) {
 +    lateral_->SaiuDaJanela(event->root_location());
 +  }
 +}
@@ -2025,7 +2118,7 @@ index 338178e75c..022d0c102d 100644
  std::unique_ptr<ExpandOnHoverLock>
  VerticalTabStripRegionView::GetExpandOnHoverLock(
      ExpandOnHoverLockType lock_type) {
-@@ -906,6 +1199,10 @@ void VerticalTabStripRegionView::AddTabStripView(
+@@ -906,6 +1222,10 @@ void VerticalTabStripRegionView::AddTabStripView(
                &VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged,
                base::Unretained(this)));
  
@@ -2036,7 +2129,7 @@ index 338178e75c..022d0c102d 100644
    OnCollapseStateChanged(state_controller_->GetCollapseState());
  }
  
-@@ -931,8 +1228,11 @@ void VerticalTabStripRegionView::OnCollapseStateChanged(
+@@ -931,8 +1251,11 @@ void VerticalTabStripRegionView::OnCollapseStateChanged(
  
    resize_area_width_ = collapsed ? kCollapsedResizeAreaWidth : kResizeAreaWidth;
  
@@ -2049,7 +2142,34 @@ index 338178e75c..022d0c102d 100644
    }
  
    if ((state == tabs::VerticalTabStripCollapseState::kCollapsing) ||
-@@ -1026,8 +1326,27 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+@@ -987,6 +1310,7 @@ void VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged(bool enabled) {
+ 
+ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+     std::optional<bool> hovered) {
++  expand_on_hover_timer_.Stop();
+   // If not collapsed, then we shouldn't be in or entering the expand on hover
+   // state.
+   if (!state_controller_->ShouldDisplayVerticalTabs() ||
+@@ -996,6 +1320,18 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+     return;
+   }
+ 
++  // navegador: a notificação de recolhida chega dentro do último quadro,
++  // antes de a lateral encolher no layout. O ponteiro que estava sobre
++  // ela não entrou na borda. Reavalie foco e travas fora da notificação,
++  // sem iniciar outra animação dentro da que está terminando.
++  if (IsCollapsing()) {
++    expand_on_hover_timer_.Start(
++        FROM_HERE, base::TimeDelta(),
++        base::BindOnce(&VerticalTabStripRegionView::UpdateExpandOnHoverState,
++                       base::Unretained(this), false));
++    return;
++  }
++
+   if (suppress_expand_on_hover_ && !IsCollapseButtonHovered()) {
+     suppress_expand_on_hover_ = false;
+   }
+@@ -1026,21 +1362,52 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
    // hover state or exit it if already expanded. We evaluate this after the
    // locks because IsFrameActive can also return false when a WebUI bubble is
    // open.
@@ -2058,7 +2178,7 @@ index 338178e75c..022d0c102d 100644
 +  // fica ativa com um clique, e no Hyprland o foco chega depois do ponteiro:
 +  // fora de foco, encostar na borda não abria.
 +  const bool ponteiro_em_cima = navegador::espacos::MostrarNaBorda(Perfil()) &&
-+                                hovered.value_or(PonteiroEmCima());
++                                (hovered ? *hovered : PonteiroEmCima());
 +  if (GetWidget() && !GetWidget()->ShouldPaintAsActive() && !ponteiro_em_cima) {
      if (is_expanded_on_hover_) {
 +      // navegador: no Hyprland o foco vai com o ponteiro pra outra janela;
@@ -2078,12 +2198,15 @@ index 338178e75c..022d0c102d 100644
        AnimateExpandOnHover(/*expand=*/false);
      }
      return;
-@@ -1036,11 +1355,21 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+   }
+ 
++  // navegador: com "Mostrar ao encostar na borda" desligado, não dar
++  // início à abertura atrasada do Chromium só por passar o ponteiro.
    const bool should_expand =
        !suppress_expand_on_hover_ &&
        state_controller_->IsExpandOnHoverEnabled() &&
 -      (hovered.value_or(IsMouseHovered()) ||
-+      (hovered.value_or(PonteiroEmCima()) ||
++      (ponteiro_em_cima ||
         (GetFocusManager() && Contains(GetFocusManager()->GetFocusedView())));
  
    if (!should_expand) {
@@ -2101,7 +2224,7 @@ index 338178e75c..022d0c102d 100644
        AnimateExpandOnHover(/*expand=*/false);
      } else {
        ResetExpandOnHoverTimers();
-@@ -1058,13 +1387,20 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+@@ -1058,13 +1425,20 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
          hover_card_controller()->GetHoverCardHideLock();
    }
  
@@ -2123,7 +2246,7 @@ index 338178e75c..022d0c102d 100644
         (GetFocusManager() && Contains(GetFocusManager()->GetFocusedView())));
  
    if (!should_expand || is_expanded_on_hover_) {
-@@ -1141,8 +1477,16 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
+@@ -1141,8 +1515,17 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
  void VerticalTabStripRegionView::AnimateExpandOnHover(bool expand) {
    is_expanded_on_hover_ = expand;
    ResetExpandOnHoverTimers();
@@ -2135,8 +2258,9 @@ index 338178e75c..022d0c102d 100644
 +  }
  
    if (expand) {
-+    // Mesma duração da animação (tab_strip_animations.cc, kExpandOnHoverMs).
-+    abrindo_ate_ = base::TimeTicks::Now() + base::Milliseconds(250);
++    abrindo_ate_ = base::TimeTicks::Now() +
++                   navegador::movimento::Duracao(
++                       navegador::movimento::kAbrirFlutuante);
      expand_on_hover_start_time_ = base::TimeTicks::Now();
      base::RecordAction(
          base::UserMetricsAction("VerticalTabs_ExpandOnHover_Show"));
@@ -2976,6 +3100,91 @@ index 775a64fad9..fa071b2a66 100644
    views::FocusRing::Get(this)->SetColorId(
        colors_.close_button_focus_ring_color);
  
+diff --git i/chrome/browser/ui/views/tabs/tab/tab_icon.cc w/chrome/browser/ui/views/tabs/tab/tab_icon.cc
+index 191b1b5156..f0fde80124 100644
+--- i/chrome/browser/ui/views/tabs/tab/tab_icon.cc
++++ w/chrome/browser/ui/views/tabs/tab/tab_icon.cc
+@@ -26,6 +26,7 @@
+ #include "components/grit/components_scaled_resources.h"
+ #include "components/performance_manager/public/user_tuning/prefs.h"
+ #include "components/prefs/pref_service.h"
++#include "navegador/browser/ui/movimento.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/theme_provider.h"
+@@ -189,7 +190,7 @@ void TabIcon::SetCanPaintToLayer(bool can_paint_to_layer) {
+ }
+ 
+ void TabIcon::StepLoadingAnimation(const base::TimeDelta& elapsed_time) {
+-  if (GetShowingLoadingAnimation()) {
++  if (GetShowingLoadingAnimation() && navegador::movimento::Permitido()) {
+     SchedulePaint();
+   }
+ }
+@@ -340,6 +341,13 @@ void TabIcon::PaintLoadingAnimation(gfx::Canvas* canvas, gfx::Rect bounds) {
+   TRACE_EVENT0("views", "TabIcon::PaintLoadingAnimation");
+ 
+   const SkColor spinning_color = views::GetCascadingAccentColor(this);
++  if (!navegador::movimento::Permitido()) {
++    // navegador: o primeiro quadro do arco comum já é visível. Mantenha
++    // a indicação de carga sem giro, mesmo se a aba for repintada.
++    gfx::PaintThrobberSpinning(canvas, bounds, spinning_color, base::TimeDelta(),
++                               kLoadingAnimationStrokeWidthDp);
++    return;
++  }
+   const base::TimeTicks current_time = clock_->NowTicks();
+   if (loading_animation_start_time_.is_null()) {
+     loading_animation_start_time_ = current_time;
+@@ -470,11 +478,14 @@ void TabIcon::SetDiscarded(bool discarded) {
+   if (was_discard_indicator_shown_ != show_discard_indicator) {
+     was_discard_indicator_shown_ = show_discard_indicator;
+     favicon_size_animation_.SetSlideDuration(
+-        gfx::Animation::RichAnimationDuration(base::Milliseconds(250)));
++        navegador::movimento::Duracao(base::Milliseconds(250)));
+     if (show_discard_indicator) {
+-      tab_discard_animation_.SetDuration(
+-          gfx::Animation::RichAnimationDuration(base::Seconds(1)));
+-      tab_discard_animation_.Start();
++      if (navegador::movimento::Permitido()) {
++        tab_discard_animation_.SetDuration(base::Seconds(1));
++        tab_discard_animation_.Start();
++      } else {
++        tab_discard_animation_.SetCurrentValue(1);
++      }
+       favicon_size_animation_.Hide();
+ 
+       // Potentially show an IPH if a tab was discarded.
+@@ -504,7 +515,7 @@ void TabIcon::SetNetworkState(tabs::TabNetworkState network_state) {
+   const bool is_animated = NetworkStateIsAnimated(network_state_);
+   if (was_animated != is_animated) {
+     favicon_size_animation_.SetSlideDuration(
+-        gfx::Animation::RichAnimationDuration(base::Milliseconds(250)));
++        navegador::movimento::Duracao(base::Milliseconds(250)));
+     if (was_animated && GetNonDefaultFavicon()) {
+       favicon_size_animation_.Show();
+     } else {
+@@ -528,9 +539,8 @@ void TabIcon::SetCrashed(bool crashed) {
+     hiding_fraction_ = 0.0;
+   } else {
+     // Transitioned from non-crashed to crashed.
+-    if (!has_tab_data_) {
+-      // This is the initial SetData(), so show the crashed icon directly
+-      // without animating.
++    if (!has_tab_data_ || !navegador::movimento::Permitido()) {
++      // Initial SetData() or reduced motion: show the crashed icon directly.
+       should_display_crashed_favicon_ = true;
+     } else {
+       if (!crash_animation_) {
+@@ -558,7 +568,8 @@ void TabIcon::UpdateThrobber() {
+   // separate layer when possible to reduce repaint overhead.
+   bool should_paint_to_layer =
+       can_paint_to_layer_ &&
+-      (GetShowingLoadingAnimation() || favicon_size_animation_.is_animating() ||
++      ((GetShowingLoadingAnimation() && navegador::movimento::Permitido()) ||
++       favicon_size_animation_.is_animating() ||
+        tab_discard_animation_.is_animating());
+   // SetData() can update loading state before layout assigns icon bounds. Avoid
+   // allocating compositor resources for a layer that cannot paint while still
 diff --git i/chrome/browser/ui/views/tabs/tab/tab_title.cc w/chrome/browser/ui/views/tabs/tab/tab_title.cc
 index b0b58ef943..5ae1de1d7b 100644
 --- i/chrome/browser/ui/views/tabs/tab/tab_title.cc

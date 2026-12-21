@@ -1,3 +1,82 @@
+diff --git i/chrome/browser/ui/animation/browser_animation_controller.cc w/chrome/browser/ui/animation/browser_animation_controller.cc
+index e8b59e5765..b08b7c7474 100644
+--- i/chrome/browser/ui/animation/browser_animation_controller.cc
++++ w/chrome/browser/ui/animation/browser_animation_controller.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/browser/ui/animation/browser_animation_provider_internal.h"
+ #include "chrome/browser/ui/animation/browser_animation_types.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "navegador/browser/ui/movimento.h"
+ #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
+ #include "ui/compositor/compositor.h"
+ #include "ui/compositor/compositor_observer.h"
+@@ -491,7 +492,7 @@ class BrowserAnimationController::GroupData : public gfx::AnimationDelegate {
+     current_motion_ = motion;
+     current_motion_info_ = std::move(motion_info);
+     UpdateCurrentValues(base::Milliseconds(0), 0.0, params);
+-    if (gfx::Animation::ShouldRenderRichAnimation()) {
++    if (navegador::movimento::Permitido()) {
+       MaybeCreateAnimator();
+       MaybeStartLogger();
+       animator_->Start(current_motion_info_.duration);
+@@ -631,7 +632,11 @@ class BrowserAnimationController::GroupData : public gfx::AnimationDelegate {
+     }
+     PersistCurrentValues(params);
+     logger_.reset();
+-    animator_->Stop();
++    // navegador: sem movimento a sequência notifica os observadores
++    // sincronicamente, inclusive se for cancelada antes de criar o Animator.
++    if (animator_) {
++      animator_->Stop();
++    }
+     Notify(BrowserAnimationUpdate::kCanceled);
+     current_motion_ = BrowserAnimationMotion();
+     return true;
+@@ -645,7 +650,9 @@ class BrowserAnimationController::GroupData : public gfx::AnimationDelegate {
+       return false;
+     }
+     logger_.reset();
+-    animator_->Stop();
++    if (animator_) {
++      animator_->Stop();
++    }
+     Notify(BrowserAnimationUpdate::kCanceled);
+     current_motion_ = BrowserAnimationMotion();
+     return true;
+diff --git i/chrome/browser/ui/browser_tab_strip_model_delegate.cc w/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+index f02b1bb66a..16cdf95664 100644
+--- i/chrome/browser/ui/browser_tab_strip_model_delegate.cc
++++ w/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+@@ -62,6 +62,7 @@
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_delegate.h"
++#include "navegador/browser/containers/espacos_dados.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -521,7 +522,20 @@ void BrowserTabStripModelDelegate::CloseTab(
+         if (tab->GetGroup().has_value()) {
+           base::RecordAction(base::UserMetricsAction("CloseGroupedTab"));
+ 
+-          if (model->count() == 1) {
++          // navegador: numa janela normal o Norte já põe uma aba nova no fim
++          // do espaço antes de fechar a última (NavegadorManterEspaco, em
++          // tab_strip_model.cc). A aba daqui sobrava fora do grupo, os
++          // espaços puxavam ela pra dentro e o X da última aba deixava duas.
++          // Fica só onde o Norte não põe: espaço temporário (grupo de
++          // extensão), janela anônima e janelas que não são de abas.
++          const std::optional<tab_groups::TabGroupId> focado =
++              model->GetFocusedGroup();
++          const bool norte_mantem =
++              model->delegate()->IsNormalWindow() &&
++              !model->profile()->IsOffTheRecord() &&
++              !(focado && navegador::espacos::GrupoTemporario(
++                              model->profile(), focado->ToString()));
++          if (model->count() == 1 && !norte_mantem) {
+             // Prevent the browser from closing when the last grouped tab is
+             // closed from the browser by adding a new tab.
+             chrome::NewTab(browser, NewTabTypes::kNoUserAction);
 diff --git i/chrome/browser/ui/startup/startup_browser_creator_impl.cc w/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 index 6b030c1f66..7ab5cb4ea7 100644
 --- i/chrome/browser/ui/startup/startup_browser_creator_impl.cc
@@ -568,17 +647,45 @@ index 4a85ea7e9e..cabeccc099 100644
        }
      }
 diff --git i/chrome/browser/ui/views/animations/tab_strip_animations.cc w/chrome/browser/ui/views/animations/tab_strip_animations.cc
-index 6460d13872..e761ce8723 100644
+index 6460d13872..c18dfc60b1 100644
 --- i/chrome/browser/ui/views/animations/tab_strip_animations.cc
 +++ w/chrome/browser/ui/views/animations/tab_strip_animations.cc
-@@ -67,6 +67,10 @@ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
+@@ -6,6 +6,7 @@
+ 
+ #include "chrome/browser/ui/animation/browser_animation_types.h"
+ #include "chrome/browser/ui/views/animations/common_animation_values.h"
++#include "navegador/browser/ui/movimento.h"
+ #include "ui/base/interaction/safe_castable.h"
+ 
+ DEFINE_SAFE_CAST_TARGET(TabStripAnimations)
+@@ -54,19 +55,22 @@ TabStripAnimations::TabStripAnimations() {
+ TabStripAnimations::~TabStripAnimations() = default;
+ 
+ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
+-  const bool use_flyover =
+-      browser_animations::GetPanelAnimationType() ==
+-      browser_animations::PanelAnimationType::kClipAndSingleReflow;
+-  const int expand_duration_ms = use_flyover ? 300 : 400;
+-  const int collapse_duration_ms = use_flyover ? 250 : 350;
+-  const gfx::Tween::Type expand_collapse_tween =
+-      use_flyover ? gfx::Tween::ACCEL_80_DECEL_20
+-                  : gfx::Tween::EASE_IN_OUT_EMPHASIZED;
++  // navegador: no Ctrl+S a página acompanha a lateral a cada quadro.
++  // Começa a mudar de largura logo e desacelera ao chegar.
++  constexpr int expand_duration_ms =
++      navegador::movimento::kExpandir.InMilliseconds();
++  constexpr int collapse_duration_ms =
++      navegador::movimento::kRecolher.InMilliseconds();
++  constexpr auto expand_collapse_tween = gfx::Tween::ACCEL_20_DECEL_60;
+   // The sequence goes: one corner disappears, the top animates, and then the
+   // other corner appears. These are the percentages of the animation at which
    // these changes happen.
    constexpr double kFirstCheckpoint = 0.25;
    constexpr double kSecondCheckpoint = 0.75;
-+  // navegador: como o modo compacto do Zen (entra em 0,25 s desacelerando,
-+  // sai em 0,15 s).
-+  constexpr int kExpandOnHoverMs = 250;
-+  constexpr int kCollapseOnHoverMs = 150;
++  constexpr int kExpandOnHoverMs =
++      navegador::movimento::kAbrirFlutuante.InMilliseconds();
++  constexpr int kCollapseOnHoverMs =
++      navegador::movimento::kFecharFlutuante.InMilliseconds();
  
    return Groups(Group(
        kVerticalTabStrip,
@@ -601,7 +708,7 @@ index 6460d13872..e761ce8723 100644
 -             TotalDurationMs(browser_animations::kFlyoutHideMs),
 -             browser_animations::kFlyoutTween,
 +      Motion(kExpandOnHover, TotalDurationMs(kExpandOnHoverMs),
-+             gfx::Tween::FAST_OUT_SLOW_IN,
++             gfx::Tween::ACCEL_20_DECEL_100,
 +             Animate(kTabStripHoverWidth, FromValue(0.0), ToValue(1.0)),
 +             Animate(kTopCorner, FromValue(DefaultValue()), ToValue(-1.0)),
 +             Animate(kBottomCorner, FromValue(1.0), ToValue(-1.0)),
@@ -611,7 +718,7 @@ index 6460d13872..e761ce8723 100644
 +                 Segment(StartMs(0), EndMs(browser_animations::kFlyoutFadeMs),
 +                         ToValue(1.0), browser_animations::kFlyoutFadeInTween))),
 +      Motion(kCollapseOnHover, TotalDurationMs(kCollapseOnHoverMs),
-+             gfx::Tween::EASE_IN_OUT,
++             gfx::Tween::FAST_OUT_SLOW_IN_2,
               Animate(kTabStripHoverWidth, FromValue(1.0), ToValue(0.0)),
               Animate(kTopCorner, FromValue(-1.0), ToValue(DefaultValue())),
               Animate(kBottomCorner, FromValue(-1.0), ToValue(1.0)),

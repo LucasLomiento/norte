@@ -18,6 +18,7 @@
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "navegador/browser/ui/abas/abas.h"
 #include "navegador/browser/ui/downloads/ponte.h"
+#include "navegador/browser/ui/movimento.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -381,7 +382,7 @@ class Anel : public views::View, public views::ViewObserver {
     area_.Reset();
     area_.Observe(parent());
     Posicionar();
-    if (gfx::Animation::ShouldRenderRichAnimation()) {
+    if (movimento::Permitido()) {
       layer()->SetOpacity(0.0f);
       layer()->SetTransform(Escala(0.5f));
       views::AnimationBuilder()
@@ -478,9 +479,10 @@ class Anel : public views::View, public views::ViewObserver {
               kAnel, kAnel);
   }
 
-  // Download de tamanho desconhecido: o anel gira em vez de encher.
+  // Com movimento reduzido, o arco de tamanho desconhecido fica parado.
   bool Girando() const {
-    return progresso_.quantos > 0 && !progresso_.tamanho_conhecido;
+    return progresso_.quantos > 0 && !progresso_.tamanho_conhecido &&
+           movimento::Permitido();
   }
 
   void Girar() {
@@ -512,7 +514,7 @@ class Anel : public views::View, public views::ViewObserver {
   void Retomar() {
     terminando_ = false;
     espera_.Stop();
-    if (gfx::Animation::ShouldRenderRichAnimation()) {
+    if (movimento::Permitido()) {
       views::AnimationBuilder()
           .Once()
           .SetDuration(base::Milliseconds(120))
@@ -522,7 +524,7 @@ class Anel : public views::View, public views::ViewObserver {
   }
 
   void Sumir() {
-    if (!gfx::Animation::ShouldRenderRichAnimation()) {
+    if (!movimento::Permitido()) {
       Tirar();
       return;
     }
@@ -555,7 +557,7 @@ void LancarCometa(views::View* area, base::OnceClosure pousou) {
   // Sem animação (menos movimento no sistema) ou sem espaço pra ela: só o
   // anel.
   if (!area || area->width() < 120 || area->height() < 120 ||
-      !gfx::Animation::ShouldRenderRichAnimation()) {
+      !movimento::Permitido()) {
     std::move(pousou).Run();
     return;
   }

@@ -50,6 +50,31 @@ index 7d9cd373a8..bab8b9be73 100644
    if (infobars::IsInfoBarMigrated(
            infobars::InfoBarDelegate::EXTENSION_DEV_TOOLS_INFOBAR_DELEGATE)) {
      ExtensionDevToolsInfoBarController::GetInstance()->OnClientHostAttached(
+diff --git i/chrome/browser/extensions/api/tabs/tabs_api.cc w/chrome/browser/extensions/api/tabs/tabs_api.cc
+index de78a212cd..ebb2f2b1ae 100644
+--- i/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ w/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -68,6 +68,7 @@
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+ #include "extensions/common/permissions/permissions_data.h"
++#include "navegador/browser/containers/claude.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/metrics/public/cpp/ukm_recorder.h"
+ #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
+@@ -2251,6 +2252,12 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+   }
+   group_id = ExtensionTabUtil::GetGroupId(*final_group);
+   CHECK_GT(group_id, 0, base::NotFatalUntil::M161);
++  // navegador: grupo novo da extensão do Claude vira o espaço dele naquela
++  // janela, sem esperar o nome (navegador/browser/containers/claude.h).
++  if (!existing_group && extension() &&
++      navegador::claude::EDoClaude(extension()->id())) {
++    navegador::claude::MarcarGrupo(final_group->ToString());
++  }
+ 
+   return RespondNow(WithArguments(group_id));
+ }
 diff --git i/chrome/browser/extensions/open_tab_helper.cc w/chrome/browser/extensions/open_tab_helper.cc
 index e18669b5d2..bf812fd4ec 100644
 --- i/chrome/browser/extensions/open_tab_helper.cc

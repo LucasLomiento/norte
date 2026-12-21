@@ -7,6 +7,7 @@ sessão Wayland do usuário.
   DISPLAY=:77 xt.py drag X1 Y1 X2 Y2   (arrasta com o botão esquerdo)
   DISPLAY=:77 xt.py scroll X Y up|down|left|right [n]
   DISPLAY=:77 xt.py key ctrl+comma ctrl+alt+Right
+  DISPLAY=:77 xt.py key-fast ctrl+alt+c ctrl+alt+c  (interrompe a animação)
   DISPLAY=:77 xt.py type "texto"   (acentos e japonês também: a letra que não
                                    tem tecla vai numa tecla sobrando, como o
                                    xdotool faz)
@@ -82,17 +83,17 @@ def keycode(nome):
     return x11.XKeysymToKeycode(d, sym)
 
 
-def combo(texto):
+def combo(texto, rapido=False):
     codigos = [keycode(t) for t in texto.split("+")]
     for c in codigos:
         xtst.XTestFakeKeyEvent(d, c, 1, 0)
         flush()
-        time.sleep(0.03)
+        time.sleep(.005 if rapido else .03)
     for c in reversed(codigos):
         xtst.XTestFakeKeyEvent(d, c, 0, 0)
         flush()
-        time.sleep(0.03)
-    time.sleep(0.15)
+        time.sleep(.005 if rapido else .03)
+    time.sleep(.045 if rapido else .15)
 
 
 def tecla_sobrando():
@@ -162,9 +163,9 @@ elif cmd == "scroll":
     b = {"up": 4, "down": 5, "left": 6, "right": 7}[args[3]]
     for _ in range(int(args[4]) if len(args) > 4 else 1):
         botao(b)
-elif cmd == "key":
+elif cmd in ("key", "key-fast"):
     for c in args[1:]:
-        combo(c)
+        combo(c, rapido=cmd == "key-fast")
 elif cmd == "type":
     ESPECIAIS = {" ": "space", ".": "period", "/": "slash", "-": "minus",
                  ":": "shift+semicolon", "_": "shift+minus", "=": "equal",

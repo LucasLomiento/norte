@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "third_party/skia/include/core/SkColor.h"
 
@@ -52,6 +53,10 @@ std::unique_ptr<views::View> CriarTitulo(BrowserWindowInterface* browser);
 // (gancho no BrowserWidget::GetColorProviderKey). Nada = sem espaço focado.
 std::optional<SkColor> CorDaJanela(BrowserWindowInterface* browser);
 
+// Os grupos de abas da janela (TabGroupId::ToString()), pro DaJanela de
+// espacos_dados.h: o espaço temporário (o do Claude) só aparece na janela que
+// tem o grupo dele.
+std::vector<std::string> GruposDaJanela(BrowserWindowInterface* browser);
 // Leva a janela pro espaço (cria a primeira aba dele se ainda não tiver).
 void IrPara(BrowserWindowInterface* browser, const std::string& espaco);
 

@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
@@ -20,11 +21,13 @@
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
-#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+#include "chrome/common/webui_url_constants.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
+#include "navegador/browser/ui/movimento.h"
+#include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -32,10 +35,11 @@
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
-#include "ui/gfx/animation/animation.h"
+#include "ui/compositor/layer_animator.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/views/accessibility/view_accessibility.h"
@@ -45,6 +49,7 @@
 #include "ui/views/view_class_properties.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
 #include "url/gurl.h"
 
 namespace navegador::aba_nova {
@@ -103,7 +108,7 @@ class Brilho : public views::View, public views::ViewObserver {
     }
     aba_.Observe(parent());
     SetBoundsRect(parent()->GetLocalBounds());
-    if (!gfx::Animation::ShouldRenderRichAnimation()) {
+    if (!movimento::Permitido()) {
       // Sem animação: aparece um instante e some.
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE,
@@ -156,41 +161,64 @@ class Pilula : public views::Button {
   METADATA_HEADER(Pilula, views::Button)
 
  public:
-  Pilula(TabStripModel* model, tabs::TabInterface* aba, std::u16string texto)
+  explicit Pilula(TabStripModel* model)
       : views::Button(
             base::BindRepeating(&Pilula::IrPraAba, base::Unretained(this))),
-        model_(model),
-        aba_(aba->GetHandle()),
-        texto_(std::move(texto)) {
+        model_(model) {
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
+    layer()->SetOpacity(0.0f);
     SetProperty(views::kViewIgnoredByLayoutKey, true);
-    GetViewAccessibility().SetName(texto_);
   }
 
-  void Mostrar() {
-    if (!parent()) {
-      return;
+  // Links seguidos renovam o mesmo botão. Se o anterior já estava
+  // desaparecendo, a remoção dele não pode levar o aviso novo junto.
+  base::WeakPtr<Pilula> Mostrar(tabs::TabHandle aba, std::u16string texto) {
+    weak_factory_.InvalidateWeakPtrs();
+    aba_ = aba;
+    texto_ = std::move(texto);
+    GetViewAccessibility().SetName(texto_);
+    largura_ =
+        12 + kIcone + 8 + gfx::GetStringWidth(texto_, gfx::FontList()) + 14;
+    Posicionar();
+    SchedulePaint();
+    const bool renovar = tempo_.IsRunning();
+    tempo_.Start(FROM_HERE, kTempoDaPilula,
+                 base::BindOnce(&Pilula::Esconder, base::Unretained(this)));
+    if (!movimento::Permitido()) {
+      layer()->SetOpacity(1.0f);
+    } else if (!renovar) {
+      views::AnimationBuilder()
+          .SetPreemptionStrategy(
+              ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET)
+          .Once()
+          .SetDuration(base::Milliseconds(150))
+          .SetOpacity(layer(), 1.0f, gfx::Tween::EASE_OUT);
     }
+    return weak_factory_.GetWeakPtr();
+  }
+
+  void Posicionar() {
     // No meio, embaixo: no canto esquerdo fica o endereço do link sob o
     // ponteiro (o Ctrl+clique deixa o ponteiro em cima do link).
     const int largura =
-        std::min(12 + kIcone + 8 + gfx::GetStringWidth(texto_, gfx::FontList()) +
-                     14,
-                 parent()->width() - 2 * kMargemDaPilula);
+        std::clamp(parent()->width() - 2 * kMargemDaPilula, 0, largura_);
     SetBounds((parent()->width() - largura) / 2,
               parent()->height() - kAlturaDaPilula - 2 * kMargemDaPilula,
               largura, kAlturaDaPilula);
-    tempo_.Start(FROM_HERE, kTempoDaPilula,
-                 base::BindOnce(&Pilula::Esconder, base::Unretained(this)));
-    if (!gfx::Animation::ShouldRenderRichAnimation()) {
-      return;
-    }
-    layer()->SetOpacity(0.0f);
-    views::AnimationBuilder()
-        .Once()
-        .SetDuration(base::Milliseconds(150))
-        .SetOpacity(layer(), 1.0f, gfx::Tween::EASE_OUT);
+  }
+
+  int IndiceDaAba() const {
+    auto* aba = aba_.Get();
+    return aba ? model_->GetIndexOfTab(aba) : TabStripModel::kNoTab;
+  }
+
+  void Dispensar() {
+    // Pode vir do clique na própria pílula. Desmontar só depois dele.
+    weak_factory_.InvalidateWeakPtrs();
+    tempo_.Stop();
+    SetVisible(false);
+    SumirDepois(weak_factory_.GetWeakPtr());
   }
 
   // views::Button:
@@ -217,26 +245,22 @@ class Pilula : public views::Button {
         12, meio);
     canvas->DrawStringRectWithFlags(
         texto_, gfx::FontList(), texto,
-        gfx::Rect(12 + kIcone + 8, 0, width() - (12 + kIcone + 8) - 12,
-                  height()),
+        gfx::Rect(12 + kIcone + 8, 0,
+                  std::max(0, width() - (12 + kIcone + 8) - 12), height()),
         gfx::Canvas::NO_SUBPIXEL_RENDERING);
   }
 
  private:
   void IrPraAba() {
-    tabs::TabInterface* aba = aba_.Get();
-    if (model_ && aba) {
-      const int indice = model_->GetIndexOfTab(aba);
-      if (indice != TabStripModel::kNoTab) {
-        model_->ActivateTabAt(indice);
-      }
+    Dispensar();
+    const int indice = IndiceDaAba();
+    if (indice != TabStripModel::kNoTab) {
+      model_->ActivateTabAt(indice);
     }
-    Esconder();
   }
 
   void Esconder() {
-    tempo_.Stop();
-    if (!gfx::Animation::ShouldRenderRichAnimation()) {
+    if (!movimento::Permitido()) {
       SumirDepois(weak_factory_.GetWeakPtr());
       return;
     }
@@ -250,17 +274,20 @@ class Pilula : public views::Button {
 
   // A janela vive mais que a pílula (filha da área das páginas dela).
   const raw_ptr<TabStripModel> model_;
-  const tabs::TabHandle aba_;
-  const std::u16string texto_;
+  tabs::TabHandle aba_;
+  std::u16string texto_;
+  int largura_ = 0;
   base::OneShotTimer tempo_;
-  base::WeakPtrFactory<views::View> weak_factory_{this};
+  base::WeakPtrFactory<Pilula> weak_factory_{this};
 };
 
 BEGIN_METADATA(Pilula)
 END_METADATA
 
 // Invisível, na lateral: espera o aviso de link abrindo e a aba entrar.
-class Vigia : public views::View, public TabStripModelObserver {
+class Vigia : public views::View,
+              public views::ViewObserver,
+              public TabStripModelObserver {
   METADATA_HEADER(Vigia, views::View)
 
  public:
@@ -276,17 +303,39 @@ class Vigia : public views::View, public TabStripModelObserver {
 
   ~Vigia() override { model_->RemoveObserver(this); }
 
+  // A página muda de tamanho ao abrir a lateral, maximizar ou dividir
+  // a janela. O aviso acompanha a página enquanto estiver à vista.
+  void OnViewBoundsChanged(views::View* area) override {
+    if (pilula_) {
+      pilula_->Posicionar();
+    }
+  }
+  void OnViewIsDeleting(views::View* area) override { area_.Reset(); }
+
   // TabStripModelObserver:
+  void OnTabGroupFocusChanged(
+      std::optional<tab_groups::TabGroupId> new_focused_group_id,
+      std::optional<tab_groups::TabGroupId> old_focused_group_id) override {
+    CancelarAvisos();
+  }
+
   void OnTabStripModelChanged(
       TabStripModel* tab_strip_model,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override {
-    if (!esperando_ || change.type() != TabStripModelChange::kInserted) {
+    const auto abertura = change.type() == TabStripModelChange::kInserted
+                              ? std::exchange(esperando_, std::nullopt)
+                              : std::nullopt;
+    if (selection.active_tab_changed()) {
+      CancelarAvisos();
+    } else if (pilula_ && pilula_->IndiceDaAba() == TabStripModel::kNoTab) {
+      pilula_->Dispensar();
+    }
+    if (!abertura) {
       return;
     }
     const bool em_segundo_plano =
-        *esperando_ == WindowOpenDisposition::kNewBackgroundTab;
-    esperando_.reset();
+        *abertura == WindowOpenDisposition::kNewBackgroundTab;
     for (const auto& inserida : change.GetInsert()->contents) {
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE,
@@ -297,7 +346,19 @@ class Vigia : public views::View, public TabStripModelObserver {
   }
 
  private:
+  void CancelarAvisos() {
+    // Inclui os que ainda esperam pela entrada da linha da aba.
+    weak_factory_.InvalidateWeakPtrs();
+    esperando_.reset();
+    if (pilula_) {
+      pilula_->Dispensar();
+    }
+  }
+
   void LinkAbrindo(WindowOpenDisposition disposicao) {
+    if (!GetWidget() || !GetWidget()->IsVisible()) {
+      return;
+    }
     if (disposicao != WindowOpenDisposition::kNewForegroundTab &&
         disposicao != WindowOpenDisposition::kNewBackgroundTab) {
       return;
@@ -316,14 +377,23 @@ class Vigia : public views::View, public TabStripModelObserver {
     if (!aba || model_->GetIndexOfTab(aba) == TabStripModel::kNoTab) {
       return;
     }
-    auto* lateral =
-        tabs::VerticalTabStripStateController::From(browser_view_->browser());
-    const bool lateral_a_vista = lateral && !lateral->IsCollapsed();
-    // A linha da aba, se está à vista na lista.
-    TabView* linha = lateral_a_vista && parent() ? AchaAba(parent(), aba)
-                                                 : nullptr;
-    if (linha && linha->IsDrawn() &&
-        linha->GetVisibleBounds().height() >= linha->height() / 2) {
+    // O Chromium também avisa ao criar a página vazia pelo Ctrl+T ou
+    // na primeira visita a um espaço. Nesses casos não há link a indicar.
+    const GURL endereco = aba->GetContents()->GetVisibleURL();
+    if (endereco == GURL(chrome::kChromeUINewTabURL)) {
+      return;
+    }
+    // A lateral flutuante também pode estar à vista, mesmo recolhida.
+    TabView* linha = parent() && parent()->width() > visual::kLateralRecolhida
+                         ? AchaAba(parent(), aba)
+                         : nullptr;
+    const gfx::Rect visivel = linha ? linha->GetVisibleBounds() : gfx::Rect();
+    if (linha && linha->IsDrawn() && !visivel.IsEmpty() &&
+        visivel.width() > visual::kLateralRecolhida &&
+        visivel.height() >= linha->height() / 2) {
+      if (pilula_) {
+        pilula_->Dispensar();
+      }
       linha->AddChildView(std::make_unique<Brilho>());
       return;
     }
@@ -333,17 +403,23 @@ class Vigia : public views::View, public TabStripModelObserver {
     }
     std::u16string texto = em_segundo_plano ? u"Aberta numa aba nova"
                                             : u"Você está numa aba nova";
-    const GURL endereco = aba->GetContents()->GetVisibleURL();
     if (endereco.SchemeIsHTTPOrHTTPS() && endereco.has_host()) {
       texto += u" · " + base::UTF8ToUTF16(endereco.host());
     }
-    auto* pilula =
-        area->AddChildView(std::make_unique<Pilula>(model_, aba, texto));
-    pilula->Mostrar();
+    if (!area_.IsObservingSource(area)) {
+      area_.Reset();
+      area_.Observe(area);
+    }
+    Pilula* pilula = pilula_
+                         ? pilula_.get()
+                         : area->AddChildView(std::make_unique<Pilula>(model_));
+    pilula_ = pilula->Mostrar(handle, std::move(texto));
   }
 
   const raw_ptr<BrowserView> browser_view_;
   const raw_ptr<TabStripModel> model_;
+  base::ScopedObservation<views::View, views::ViewObserver> area_{this};
+  base::WeakPtr<Pilula> pilula_;
   std::optional<WindowOpenDisposition> esperando_;
   base::CallbackListSubscription inscricao_;
   base::WeakPtrFactory<Vigia> weak_factory_{this};

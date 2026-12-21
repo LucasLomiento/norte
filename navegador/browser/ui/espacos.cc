@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
@@ -74,9 +75,11 @@
 #include "navegador/browser/ui/downloads/botao.h"
 #include "navegador/browser/ui/grupos_salvos.h"
 #include "navegador/browser/ui/links.h"
+#include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/painel_da_memoria.h"
 #include "navegador/browser/ui/previa.h"
 #include "navegador/browser/ui/tocando.h"
+#include "navegador/browser/ui/visual.h"
 #include "navegador/browser/ui/containers/espaco.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -95,11 +98,12 @@
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_id.h"
 #include "ui/views/accessibility/view_accessibility.h"
-#include "ui/gfx/animation/animation.h"
-#include "ui/gfx/animation/animation_delegate.h"
 #include "ui/gfx/animation/slide_animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/layer_animation_element.h"
+#include "ui/compositor/layer_animator.h"
 #include "ui/compositor/layer_solid_color.h"
 #include "ui/views/animation/animation_builder.h"
 #include "ui/views/animation/ink_drop.h"
@@ -133,11 +137,16 @@ constexpr int kBolinha = 14;  // área clicável de cada bolinha
 constexpr float kRaioBolinha = 2.5f;
 constexpr float kRaioBolinhaPequena = 1.5f;
 constexpr float kRaioBolinhaAtual = 4.0f;
+constexpr base::TimeDelta kTrocaDeEspaco = base::Milliseconds(170);
+constexpr base::TimeDelta kTrocaSeguida = base::Milliseconds(110);
 // Como o Zen: entre duas trocas pela rodinha, pelo menos isto.
 constexpr base::TimeDelta kIntervaloRodinha = base::Milliseconds(200);
 // Quanto um grupo novo sem nome espera pelo nome antes de ir pro espaço
 // atual (FaixaDeEspacos::LigarGruposNovos).
 constexpr base::TimeDelta kEsperaPeloNome = base::Seconds(1);
+// Quantas vezes (uma por segundo) a limpeza dos temporários espera a sessão
+// voltar e os grupos salvos carregarem (LimparTemporarios).
+constexpr int kTentativas = 30;
 
 // Cor da paleta dos containers -> cor de grupo do Chromium.
 tab_groups::TabGroupColorId CorDoGrupo(std::string_view cor_escolhida) {
@@ -218,27 +227,37 @@ class Bolinha : public views::Button {
   METADATA_HEADER(Bolinha, views::Button)
 
  public:
-  Bolinha(std::string cor,
-          bool atual,
-          std::u16string nome,
-          base::RepeatingClosure ao_clicar)
+  Bolinha(const Espaco& espaco, bool atual, base::RepeatingClosure ao_clicar)
       : views::Button(std::move(ao_clicar)),
-        cor_(std::move(cor)),
-        atual_(atual) {
-    SetTooltipText(nome);
-    GetViewAccessibility().SetName(atual ? nome + u" (espaço atual)" : nome);
+        id_(espaco.id),
+        cor_(espaco.cor),
+        atual_(atual),
+        raio_inicial_(atual ? kRaioBolinhaAtual : kRaioBolinha),
+        raio_final_(raio_inicial_) {
+    SetTooltipText(Titulo(espaco));
+    AtualizarNome();
     SetPreferredSize(gfx::Size(kBolinha, kBolinha));
-    crescer_.SetSlideDuration(
-        gfx::Animation::RichAnimationDuration(base::Milliseconds(120)));
+    tamanho_.SetSlideDuration(base::Milliseconds(120));
+  }
+
+  bool Representa(const Espaco& espaco) const {
+    return id_ == espaco.id && cor_ == espaco.cor &&
+           GetTooltipText() == Titulo(espaco);
+  }
+
+  void DefinirAtual(bool atual) {
+    if (atual_ == atual) {
+      return;
+    }
+    atual_ = atual;
+    AtualizarNome();
+    AtualizarRaio();
   }
 
   // views::Button:
   void StateChanged(ButtonState old_state) override {
-    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
-      crescer_.Show();
-    } else {
-      crescer_.Hide();
-    }
+    views::Button::StateChanged(old_state);
+    AtualizarRaio();
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
@@ -247,21 +266,8 @@ class Bolinha : public views::Button {
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setColor(containers::Cor(cor_));
-    const float raio =
-        (atual_ ? kRaioBolinhaAtual : pequena_ ? kRaioBolinhaPequena
-                                               : kRaioBolinha) +
-        static_cast<float>(crescer_.GetCurrentValue());
-    canvas->DrawCircle(gfx::PointF(width() / 2.0f, height() / 2.0f), raio,
+    canvas->DrawCircle(gfx::PointF(width() / 2.0f, height() / 2.0f), Raio(),
                        flags);
-  }
-
-  // views::AnimationDelegateViews (o Button já é um, pro hover dele):
-  void AnimationProgressed(const gfx::Animation* animation) override {
-    if (animation == &crescer_) {
-      SchedulePaint();
-      return;
-    }
-    views::Button::AnimationProgressed(animation);
   }
 
   bool atual() const { return atual_; }
@@ -271,15 +277,51 @@ class Bolinha : public views::Button {
   void SetPequena(bool pequena) {
     if (pequena_ != pequena) {
       pequena_ = pequena;
-      SchedulePaint();
+      AtualizarRaio();
     }
   }
 
  private:
-  std::string cor_;
+  float Raio() const {
+    return gfx::Tween::FloatValueBetween(tamanho_.GetCurrentValue(),
+                                         raio_inicial_, raio_final_);
+  }
+
+  // Seleção, ponteiro e mudança na ponta da fila podem se sobrepor.
+  // Cada mudança parte do tamanho que já está na tela.
+  void AtualizarRaio() {
+    const bool hover =
+        GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    const float raio = atual_     ? kRaioBolinhaAtual
+                       : pequena_ ? kRaioBolinhaPequena
+                                  : kRaioBolinha;
+    const float destino = raio + (hover ? 1.0f : 0.0f);
+    if (raio_final_ == destino) {
+      return;
+    }
+    raio_inicial_ = Raio();
+    raio_final_ = destino;
+    if (!IsDrawn() || GetVisibleBounds().IsEmpty() || !movimento::Permitido()) {
+      tamanho_.Reset(1);
+      SchedulePaint();
+      return;
+    }
+    tamanho_.Reset();
+    tamanho_.Show();
+  }
+
+  void AtualizarNome() {
+    const std::u16string nome = GetTooltipText();
+    GetViewAccessibility().SetName(atual_ ? nome + u" (espaço atual)" : nome);
+  }
+
+  const std::string id_;
+  const std::string cor_;
   bool atual_;
   bool pequena_ = false;
-  gfx::SlideAnimation crescer_{this};
+  float raio_inicial_;
+  float raio_final_;
+  gfx::SlideAnimation tamanho_{this};
 };
 
 BEGIN_METADATA(Bolinha)
@@ -373,7 +415,8 @@ class TituloDoEspaco : public views::Button,
     menu_ = std::make_unique<ui::SimpleMenuModel>(this);
     menu_->AddTitle(u"Espaços");
     ids_.clear();
-    for (const Espaco& espaco : Todos(perfil)) {
+    for (const Espaco& espaco :
+         DaJanela(perfil, GruposDaJanela(browser_))) {
       const bool e_o_atual =
           espaco.id == (do_grupo.empty() ? atual : do_grupo);
       menu_->AddItemWithIcon(
@@ -626,17 +669,24 @@ class FaixaDeEspacos : public views::View,
   // --- Troca de espaço ----------------------------------------------------
 
   void Focar(const std::string& espaco) {
+    // Toda troca de espaço decidida (bolinha, atalho, "Mover para o espaço"
+    // com a janela seguindo a aba) vence a volta anotada no kClosed do
+    // temporário (voltar_pra_), que é só pra quando ele fecha sozinho.
+    voltar_pra_.clear();
     if (anonima_ || !Get(Perfil(), espaco)) {
       return;
-    }
-    if (GetColorProvider()) {
-      cor_antes_da_troca_ = GetColorProvider()->GetColor(ui::kColorFrameActive);
     }
     // O temporário é só da janela da extensão: noutra janela não ganha aba
     // nem vira o Ativo (a janela nova nasceria nele).
     const bool temporario = Temporario(espaco);
     if (temporario && !GrupoDoEspaco(espaco)) {
       return;
+    }
+    // A notificação de foco vem dentro desta chamada. Se nada mudar (clique
+    // na bolinha atual, por exemplo), não guardar a cor pra próxima troca.
+    base::AutoReset cor(&cor_antes_da_troca_, std::nullopt);
+    if (cores::Vidro() && GetColorProvider()) {
+      cor_antes_da_troca_ = GetColorProvider()->GetColor(ui::kColorFrameActive);
     }
     if (std::optional<tab_groups::TabGroupId> grupo = GrupoDoEspaco(espaco)) {
       // Volta pra última aba usada no espaço: ativar uma aba de outro grupo
@@ -668,14 +718,10 @@ class FaixaDeEspacos : public views::View,
     }
   }
 
-  // Os espaços por onde a troca passa: o temporário (o grupo de uma
-  // extensão) só na janela que tem o grupo dele.
+  // Os espaços desta janela (bolinhas, troca, menus): o temporário (o grupo
+  // de uma extensão, o do Claude) só na janela que tem o grupo dele.
   std::vector<Espaco> Navegaveis() const {
-    std::vector<Espaco> todos = Todos(Perfil());
-    std::erase_if(todos, [this](const Espaco& espaco) {
-      return espaco.temporario && !GrupoDoEspaco(espaco.id);
-    });
-    return todos;
+    return DaJanela(Perfil(), GruposDaJanela(browser_));
   }
 
   void Girar(bool pra_frente) {
@@ -695,46 +741,50 @@ class FaixaDeEspacos : public views::View,
       i = 0;
     }
     const size_t n = todos.size();
+    // Na volta do último pro primeiro (e vice-versa), a ordem dos índices
+    // diz o contrário do gesto. A direção só vale para este giro.
+    base::AutoReset sentido(&sentido_do_giro_, pra_frente);
     Focar(todos[(i + (pra_frente ? 1 : n - 1)) % n].id);
   }
 
-  // A lista (fixados e abas) desliza de lado na troca de espaço, como no
-  // Zen: vem da direita indo pra um espaço mais à frente, da esquerda
-  // voltando.
+  // Atalhos diretos, menu e bolinhas seguem a ordem da faixa.
+  bool PraFrente(const std::string& de, const std::string& para) const {
+    if (sentido_do_giro_) {
+      return *sentido_do_giro_;
+    }
+    const std::vector<Espaco> todos = Navegaveis();
+    return std::ranges::find(todos, para, &Espaco::id) >
+           std::ranges::find(todos, de, &Espaco::id);
+  }
+
   void AnimarTroca(const std::string& de, const std::string& para) {
-    if (!gfx::Animation::ShouldRenderRichAnimation() || !GetWidget() ||
-        !GetWidget()->IsVisible()) {
+    if (!movimento::Permitido() || !GetWidget() || !GetWidget()->IsVisible() ||
+        GetWidget()->IsMinimized() ||
+        lateral_->width() <= visual::kLateralRecolhida) {
       return;
     }
     views::View* lista = ListaDeAbas();
-    if (!lista || !lista->IsDrawn()) {
+    if (!lista || !lista->IsDrawn() || !lista->layer()) {
       return;
     }
-    const std::vector<Espaco> todos = Navegaveis();
-    auto posicao = [&todos](const std::string& id) {
-      return std::ranges::find(todos, id, &Espaco::id) - todos.begin();
-    };
-    const bool pra_frente = posicao(para) > posicao(de);
-    if (!lista->layer()) {
-      lista->SetPaintToLayer();
-      lista->layer()->SetFillsBoundsOpaquely(false);
-      camada_da_troca_ = true;
-    }
-    const int geracao = ++geracao_da_troca_;
+    // O TabStripView já tem camada. A lista entra legível desde o primeiro
+    // quadro. Numa sequência de trocas, só um deslocamento curto, sem
+    // apagar e reacender o conteúdo a cada tecla.
+    ui::Layer* camada = lista->layer();
+    const bool seguida = camada->GetAnimator()->IsAnimatingProperty(
+        ui::LayerAnimationElement::TRANSFORM);
+    const auto duracao = seguida ? kTrocaSeguida : kTrocaDeEspaco;
+    const int distancia = seguida ? 6 : 16;
     gfx::Transform inicio;
-    inicio.Translate(pra_frente ? 28 : -28, 0);
-    lista->layer()->SetTransform(inicio);
-    lista->layer()->SetOpacity(0.0f);
+    inicio.Translate(PraFrente(de, para) ? distancia : -distancia, 0);
+    camada->SetTransform(inicio);
+    camada->SetOpacity(seguida ? 1.0f : 0.68f);
     views::AnimationBuilder()
-        .OnEnded(base::BindOnce(&FaixaDeEspacos::FimDaTroca,
-                                weak_factory_.GetWeakPtr(), geracao))
-        .OnAborted(base::BindOnce(&FaixaDeEspacos::FimDaTroca,
-                                  weak_factory_.GetWeakPtr(), geracao))
         .Once()
-        .SetDuration(base::Milliseconds(230))
-        .SetTransform(lista, gfx::Transform(), gfx::Tween::FAST_OUT_SLOW_IN)
-        .SetOpacity(lista, 1.0f, gfx::Tween::EASE_OUT);
-    EsmaecerCorAnterior(de, geracao);
+        .SetDuration(duracao)
+        .SetTransform(camada, gfx::Transform(), gfx::Tween::ACCEL_20_DECEL_100)
+        .SetOpacity(camada, 1.0f, gfx::Tween::EASE_OUT);
+    EsmaecerCorAnterior(duracao);
   }
 
   // A cor da lateral (a moldura de vidro, por baixo dela) também muda na
@@ -744,15 +794,14 @@ class FaixaDeEspacos : public views::View,
   // continua trocando seca.
   // (A cor vem do Focar, guardada antes de o modelo mudar: trocas por outro
   // caminho, como ativar uma aba de outro espaço pela busca, seguem secas.)
-  void EsmaecerCorAnterior(const std::string& de, int geracao) {
+  void EsmaecerCorAnterior(base::TimeDelta duracao) {
+    const int geracao = ++geracao_da_troca_;
     TirarCorAnterior();
-    const std::optional<SkColor> cor = cor_antes_da_troca_;
-    cor_antes_da_troca_.reset();
-    if (!cores::Vidro() || !cor || !lateral_->layer()) {
+    if (!cor_antes_da_troca_ || !lateral_->layer()) {
       return;
     }
     cor_anterior_ = std::make_unique<ui::LayerSolidColor>();
-    cor_anterior_->SetColor(SkColor4f::FromColor(*cor));
+    cor_anterior_->SetColor(SkColor4f::FromColor(*cor_antes_da_troca_));
     cor_anterior_->SetBounds(lateral_->layer()->bounds());
     lateral_->AddLayerToRegion(cor_anterior_.get(), views::LayerRegion::kBelow);
     views::AnimationBuilder()
@@ -761,7 +810,7 @@ class FaixaDeEspacos : public views::View,
         .OnAborted(base::BindOnce(&FaixaDeEspacos::FimDaCorAnterior,
                                   weak_factory_.GetWeakPtr(), geracao))
         .Once()
-        .SetDuration(base::Milliseconds(230))
+        .SetDuration(duracao)
         .SetOpacity(cor_anterior_.get(), 0.0f, gfx::Tween::EASE_OUT);
   }
 
@@ -776,19 +825,6 @@ class FaixaDeEspacos : public views::View,
       lateral_->RemoveLayerFromRegions(cor_anterior_.get());
       cor_anterior_.reset();
     }
-  }
-
-  // A troca acabou: tira a camada que só existia pra animar (trocas seguidas
-  // reaproveitam a mesma; só a última tira).
-  void FimDaTroca(int geracao) {
-    if (geracao != geracao_da_troca_) {
-      return;
-    }
-    if (views::View* lista = ListaDeAbas();
-        lista && lista->layer() && camada_da_troca_) {
-      lista->DestroyLayer();
-    }
-    camada_da_troca_ = false;
   }
 
   views::View* ListaDeAbas() const {
@@ -916,7 +952,11 @@ class FaixaDeEspacos : public views::View,
   // vista, esconde as duas; com as duas escondidas, mostra.
   void ModoFoco() {
     auto* lateral = tabs::VerticalTabStripStateController::From(browser_);
-    const bool lateral_a_vista = lateral && !lateral->IsCollapsed();
+    // Durante o recolhimento IsCollapsed() ainda é falso. Use o mesmo
+    // destino do Ctrl+S, mesmo com outro Ctrl+Alt+C a caminho.
+    const bool lateral_a_vista =
+        lateral && lateral->GetCollapseState() ==
+                       tabs::VerticalTabStripCollapseState::kExpanded;
     const bool barra_a_vista =
         !Perfil()->GetPrefs()->GetBoolean(kBarraEscondidaPref);
     const bool esconder = lateral_a_vista || barra_a_vista;
@@ -1081,8 +1121,8 @@ class FaixaDeEspacos : public views::View,
       Girar(/*pra_frente=*/true);
       if (model_->GetFocusedGroup() == *grupo) {
         // Era o único espaço com abas nesta janela: abre o seguinte.
-        for (const Espaco& outro : Todos(Perfil())) {
-          if (outro.id != espaco) {
+        for (const Espaco& outro : Navegaveis()) {
+          if (outro.id != espaco && !outro.temporario) {
             Focar(outro.id);
             break;
           }
@@ -1349,7 +1389,11 @@ class FaixaDeEspacos : public views::View,
       const gfx::Point& point,
       ui::mojom::MenuSourceType source_type) override {
     menu_ = std::make_unique<ui::SimpleMenuModel>(this);
-    menu_->AddItem(kEditar, u"Editar espaço…");
+    // O temporário (o do Claude) não se edita: o nome e a cor são do Claude,
+    // e salvar depois de ele fechar recriava um espaço da pessoa "Claude".
+    if (!Temporario(EspacoAtual())) {
+      menu_->AddItem(kEditar, u"Editar espaço…");
+    }
     containers_ = containers::GetAll(Perfil());
     submenu_containers_ = std::make_unique<ui::SimpleMenuModel>(this);
     submenu_containers_->AddCheckItem(kSemContainer, u"Sem container");
@@ -1485,6 +1529,7 @@ class FaixaDeEspacos : public views::View,
         // O temporário não vira o ativo: janela nova não nasce nele.
         if (!Temporario(*espaco)) {
           DefinirAtivo(Perfil(), *espaco);
+          espaco_da_pessoa_ = *espaco;
         }
         if (!TabDragController::IsActive()) {
           if (!espaco_visivel_.empty() && espaco_visivel_ != *espaco) {
@@ -1523,23 +1568,40 @@ class FaixaDeEspacos : public views::View,
     // A última aba do espaço fechou: como no Zen, a janela fica no espaço,
     // com uma aba nova. O temporário vai embora com o grupo
     // (OnTabGroupChanged).
+    const bool temporario = GrupoTemporario(Perfil(), group_id.ToString());
     if (model_->GetFocusedGroup() == group_id && model_->count() > 1 &&
-        !GrupoTemporario(Perfil(), group_id.ToString())) {
+        !temporario) {
       if (std::optional<std::string> espaco =
               EspacoDoGrupo(Perfil(), group_id.ToString())) {
         espaco_a_manter_ = *espaco;
       }
     }
-    DesligarGrupo(Perfil(), group_id.ToString());
+    // O temporário (o do Claude) fica ligado até o grupo fechar de verdade
+    // (kClosed, no OnTabGroupChanged, que tira o espaço): com uma aba que
+    // pede confirmação pra sair (beforeunload), o grupo continua aberto e
+    // o espaço também. Antes desligava aqui, o kClosed não achava mais o
+    // temporário e o espaço ficava.
+    if (!temporario) {
+      DesligarGrupo(Perfil(), group_id.ToString());
+    }
     GarantirDepois();
   }
 
   void OnTabGroupChanged(const TabGroupChange& change) override {
-    // Grupo de espaço temporário que esvaziou (a extensão fechou as abas;
-    // não saiu pra outra janela): o espaço vai junto, mesmo com a janela
-    // fechando por ser a última aba dela. Menos com o navegador saindo ou a
-    // última janela fechando: aí a sessão traz o grupo de volta, ou a
-    // limpeza da partida tira o espaço.
+    // Grupo de espaço temporário que esvaziou (a extensão fechou as abas ou
+    // tirou do grupo, a pessoa fechou; não saiu pra outra janela): o espaço
+    // vai junto, mesmo com a janela fechando por ser a última aba dela.
+    // Menos com o navegador saindo ou a última janela fechando: a sessão
+    // traz o grupo de volta (com id novo: religa pelo título, ver
+    // Espaco::titulo_do_grupo), ou a limpeza da partida tira o espaço.
+    if (change.type == TabGroupChange::kVisualsChanged) {
+      if (const TabGroup* grupo =
+              model_->group_model()->GetTabGroup(change.group)) {
+        LembrarTitulo(Perfil(), change.group.ToString(),
+                      grupo->visual_data()->title());
+      }
+      return;
+    }
     if (change.type != TabGroupChange::kClosed) {
       return;
     }
@@ -1557,10 +1619,17 @@ class FaixaDeEspacos : public views::View,
         })) {
       return;
     }
+    // A janela mostrava ele: volta pro espaço da pessoa de antes. O kClosed
+    // vem antes do aviso da aba que o Chromium ativa no lugar (a vizinha,
+    // que pode ser de outro espaço), então anota agora.
+    if (EspacoDoGrupo(Perfil(), change.group.ToString()) == espaco_visivel_) {
+      voltar_pra_ = EspacoDaPessoa();
+    }
     DesligarGrupo(Perfil(), change.group.ToString());
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&FaixaDeEspacos::LimparTemporarios,
-                                  Perfil()->GetWeakPtr()));
+                                  Perfil()->GetWeakPtr(), kTentativas));
+    GarantirDepois();
   }
 
   // Espaços temporários sem grupo em nenhuma janela do perfil somem. Não
@@ -1588,9 +1657,23 @@ class FaixaDeEspacos : public views::View,
     PodarGrupos(perfil, vivos);
   }
 
-  static void LimparTemporarios(base::WeakPtr<Profile> perfil) {
-    if (!perfil || SessionRestore::IsRestoring(perfil.get()) ||
+  // `tentativas`: com a sessão ainda voltando ou os grupos salvos ainda
+  // carregando, tenta de novo a cada segundo, até esse tanto de vezes (antes
+  // desistia e o temporário ficava, bolinha morta, até outro fechar).
+  static void LimparTemporarios(base::WeakPtr<Profile> perfil,
+                                int tentativas) {
+    if (!perfil) {
+      return;
+    }
+    if (SessionRestore::IsRestoring(perfil.get()) ||
         !grupos_salvos::Pronto(perfil.get())) {
+      if (tentativas > 0) {
+        base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+            FROM_HERE,
+            base::BindOnce(&FaixaDeEspacos::LimparTemporarios, perfil,
+                           tentativas - 1),
+            base::Seconds(1));
+      }
       return;
     }
     for (const Espaco& espaco : Todos(perfil.get())) {
@@ -1602,11 +1685,117 @@ class FaixaDeEspacos : public views::View,
             return janela.first->GetProfile() == perfil.get() &&
                    janela.second->GrupoDoEspaco(espaco.id);
           });
-      if (!tem_grupo) {
+      if (!tem_grupo && !ReligarRestaurado(perfil.get(), espaco)) {
+        if (DoClaude(espaco)) {
+          LembrarTemporarioFechado(perfil.get(), espaco.titulo_do_grupo);
+        }
         Remover(perfil.get(), espaco.id);
         fixos::RemoverEspaco(perfil.get(), espaco.id);
       }
     }
+  }
+
+  // O título do grupo de um temporário, sem o andamento do Claude, fica no
+  // espaço (Espaco::titulo_do_grupo): é por ele que o grupo da sessão
+  // restaurada, que volta com id novo, reencontra o espaço.
+  static void LembrarTitulo(Profile* perfil,
+                            const std::string& grupo,
+                            const std::u16string& titulo) {
+    const std::optional<std::string> id = EspacoDoGrupo(perfil, grupo);
+    if (!id) {
+      return;
+    }
+    std::optional<Espaco> espaco = Get(perfil, *id);
+    const std::string sem_status(
+        claude::SemStatus(base::UTF16ToUTF8(titulo)));
+    if (!espaco || !espaco->temporario || sem_status.empty() ||
+        espaco->titulo_do_grupo == sem_status) {
+      return;
+    }
+    espaco->titulo_do_grupo = sem_status;
+    espacos::Atualizar(perfil, *espaco);
+  }
+
+  // O temporário `espaco`, sem grupo, tem um grupo sem espaço com o título
+  // dele em alguma janela (a sessão restaurada: ids novos, a ligação velha
+  // não serve): liga os dois. Antes a limpeza da partida apagava o espaço e
+  // o grupo virava um espaço da pessoa, com a cor do grupo, em toda janela.
+  static bool ReligarRestaurado(Profile* perfil, const Espaco& espaco) {
+    if (!espaco.temporario || espaco.titulo_do_grupo.empty()) {
+      return false;
+    }
+    for (const auto& [janela, faixa] : Faixas()) {
+      TabStripModel* model = janela->GetTabStripModel();
+      if (janela->GetProfile() != perfil || !model ||
+          !model->group_model()) {
+        continue;
+      }
+      for (const tab_groups::TabGroupId& id :
+           model->group_model()->ListTabGroups()) {
+        const tab_groups::TabGroupVisualData* visual =
+            model->group_model()->GetTabGroup(id)->visual_data();
+        const std::u16string& titulo = visual->title();
+        if (!EspacoDoGrupo(perfil, id.ToString()) &&
+            !GrupoComCaraDaPessoa(perfil, base::UTF16ToUTF8(titulo),
+                                  visual->color()) &&
+            claude::SemStatus(base::UTF16ToUTF8(titulo)) ==
+                espaco.titulo_do_grupo) {
+          LigarGrupo(perfil, id.ToString(), espaco.id);
+          if (DoClaude(espaco)) {
+            claude::MarcarGrupo(id.ToString());
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // O título é o nome de um espaço da pessoa (o Norte põe o nome do espaço
+  // no grupo dela; o do temporário fica como a extensão deixou).
+  static bool NomeDeEspacoDaPessoa(Profile* perfil, const std::string& nome) {
+    return !nome.empty() &&
+           std::ranges::any_of(Todos(perfil), [&nome](const Espaco& espaco) {
+             return !espaco.temporario &&
+                    (espaco.nome == nome ||
+                     base::UTF16ToUTF8(Titulo(espaco)) == nome);
+           });
+  }
+
+  // O grupo restaurado é de um espaço da pessoa: o nome dela e a cor dela
+  // (o AplicarVisual pinta o grupo da pessoa com a cor do espaço). Um grupo
+  // do Claude cuja sessão tem o nome de um espaço da pessoa tem a cor da
+  // sessão, e volta pro temporário dele.
+  static bool GrupoComCaraDaPessoa(Profile* perfil,
+                                   const std::string& nome,
+                                   tab_groups::TabGroupColorId cor) {
+    return !nome.empty() &&
+           std::ranges::any_of(Todos(perfil), [&](const Espaco& espaco) {
+             return !espaco.temporario &&
+                    (espaco.nome == nome ||
+                     base::UTF16ToUTF8(Titulo(espaco)) == nome) &&
+                    CorDoGrupo(espaco.cor) == cor;
+           });
+  }
+
+  // O temporário sem grupo em janela nenhuma que tinha esse título de grupo.
+  std::optional<Espaco> TemporarioPeloTitulo(
+      const std::string& titulo,
+      tab_groups::TabGroupColorId cor) const {
+    const std::string sem_status(claude::SemStatus(titulo));
+    if (sem_status.empty() || GrupoComCaraDaPessoa(Perfil(), titulo, cor)) {
+      return std::nullopt;
+    }
+    for (const Espaco& espaco : Todos(Perfil())) {
+      if (espaco.temporario && espaco.titulo_do_grupo == sem_status &&
+          std::ranges::none_of(Faixas(), [&](const auto& janela) {
+            return janela.first->GetProfile() == Perfil() &&
+                   janela.second->GrupoDoEspaco(espaco.id);
+          })) {
+        return espaco;
+      }
+    }
+    return std::nullopt;
   }
 
  private:
@@ -1631,6 +1820,12 @@ class FaixaDeEspacos : public views::View,
     return dados && dados->temporario;
   }
 
+  // O temporário do Claude (LigarTemporario: laranja dele), sem depender do
+  // nome.
+  static bool DoClaude(const Espaco& espaco) {
+    return espaco.temporario && espaco.cor == claude::kCor;
+  }
+
   std::string EspacoAtual() const {
     if (std::optional<tab_groups::TabGroupId> grupo =
             model_->GetFocusedGroup()) {
@@ -1652,6 +1847,21 @@ class FaixaDeEspacos : public views::View,
     return Ativo(Perfil());
   }
 
+  // O espaço da pessoa nesta janela: o que ela mostra ou, com o temporário
+  // (o do Claude) na tela ou recém-fechado, o último da pessoa que esta
+  // janela mostrou. O Ativo é de qualquer janela: fica por último.
+  std::string EspacoDaPessoa() const {
+    if (!espaco_visivel_.empty() && !Temporario(espaco_visivel_) &&
+        Get(Perfil(), espaco_visivel_)) {
+      return espaco_visivel_;
+    }
+    if (!espaco_da_pessoa_.empty() && !Temporario(espaco_da_pessoa_) &&
+        Get(Perfil(), espaco_da_pessoa_)) {
+      return espaco_da_pessoa_;
+    }
+    return Ativo(Perfil());
+  }
+
   void Ligar(const tab_groups::TabGroupId& grupo, const std::string& espaco) {
     LigarGrupo(Perfil(), grupo.ToString(), espaco);
     AplicarVisual(grupo, espaco);
@@ -1661,7 +1871,11 @@ class FaixaDeEspacos : public views::View,
                      const std::string& espaco) {
     std::optional<Espaco> dados = Get(Perfil(), espaco);
     const TabGroup* tab_group = model_->group_model()->GetTabGroup(grupo);
-    if (!dados || !tab_group) {
+    // O grupo do temporário é da extensão: a do Claude troca o título pelo
+    // nome da sessão e o andamento (⌛ 🔔 ✅) e, se acha outro título, larga
+    // o grupo e abre outro (o segundo espaço, de outra cor). O espaço tem o
+    // nome e a cor dele; o grupo fica como a extensão deixou.
+    if (!dados || dados->temporario || !tab_group) {
       return;
     }
     const tab_groups::TabGroupVisualData visual(Titulo(*dados),
@@ -1713,12 +1927,14 @@ class FaixaDeEspacos : public views::View,
   }
 
   // Grupo que nasceu agora sem espaço, fora de arrasto e da sessão: é de uma
-  // extensão. A do Claude cria o grupo e dá o nome ("Claude") logo depois,
-  // noutra chamada, e se perder o grupo para de funcionar. Sem nome, espera
-  // um pouco sem mexer em nada da janela (senão ela voltava pro espaço de
-  // onde a aba saiu, com uma aba nova); com nome, vira um espaço temporário,
-  // que some quando o grupo fechar. Nunca ganhou nome: segue a regra de
-  // sempre (vai pro espaço atual). Devolve false enquanto espera.
+  // extensão, e vira um espaço temporário só dele, nesta janela, que some
+  // quando o grupo fechar. O da extensão do Claude se sabe na hora
+  // (claude::GrupoDoClaude, marcado no chrome.tabs.group): ela dá o nome
+  // "Claude" noutra chamada e logo troca pelo da sessão, com outra cor; e se
+  // perde o grupo, abre outro. Os das outras extensões: sem nome, espera um
+  // pouco sem mexer em nada da janela (senão ela voltava pro espaço de onde a
+  // aba saiu, com uma aba nova); nunca ganhou nome, segue a regra de sempre
+  // (vai pro espaço atual). Devolve false enquanto espera.
   bool LigarGruposNovos() {
     Profile* perfil = Perfil();
     const base::TimeTicks agora = base::TimeTicks::Now();
@@ -1731,7 +1947,13 @@ class FaixaDeEspacos : public views::View,
       }
       const TabGroup* grupo = model_->group_model()->GetTabGroup(id);
       const std::u16string nome = grupo->visual_data()->title();
-      if (nome.empty()) {
+      // Marcado no chrome.tabs.group, ou com nome do Claude que não é o de
+      // um espaço da pessoa (a pessoa pode ter um espaço "Claude…").
+      const bool do_claude =
+          claude::GrupoDoClaude(id.ToString()) ||
+          (claude::NomeDoClaude(base::UTF16ToUTF8(nome)) &&
+           !NomeDeEspacoDaPessoa(perfil, base::UTF16ToUTF8(nome)));
+      if (nome.empty() && !do_claude) {
         const base::TimeDelta idade = agora - it->second;
         if (idade < kEsperaPeloNome) {
           GarantirEm(kEsperaPeloNome - idade);
@@ -1741,46 +1963,73 @@ class FaixaDeEspacos : public views::View,
         continue;
       }
       it = novos_.erase(it);
-      // Nome de um espaço que já existe (grupo reaberto com Ctrl+Shift+T,
-      // aba movida de outra janela): fica com a regra de sempre, que junta
-      // no espaço.
-      if (std::ranges::any_of(Todos(perfil), [&nome](const Espaco& existente) {
-            return base::UTF8ToUTF16(existente.nome) == nome ||
-                   Titulo(existente) == nome;
-          })) {
+      // Nome de um espaço da pessoa (grupo reaberto, aba movida de outra
+      // janela): fica com a regra de sempre, que junta no espaço. Nunca num
+      // temporário: cada grupo de extensão é o espaço dele, na janela dele.
+      if (!do_claude && EspacoDaPessoaPeloNome(base::UTF16ToUTF8(nome))) {
         continue;
       }
-      // O grupo do Claude: o espaço dele no laranja do Claude e no container
-      // das abas que ele abriu (o escolhido pra ele, ou o do espaço de onde a
-      // aba veio), pra uma aba nova nele cair no mesmo lugar.
-      const bool do_claude = claude::NomeDoClaude(base::UTF16ToUTF8(nome));
-      std::string container;
-      if (do_claude) {
-        for (int i = 0; i < model_->count(); ++i) {
-          if (model_->GetTabGroupForTab(i) == id) {
-            container =
-                containers::IdForWebContents(model_->GetWebContentsAt(i))
-                    .value_or(std::string());
-            break;
-          }
-        }
-      }
-      const Espaco espaco =
-          Criar(perfil, base::UTF16ToUTF8(nome), "",
-                do_claude ? std::string(claude::kCor)
-                          : CorDaPaleta(grupo->visual_data()->color()),
-                container, /*temporario=*/true);
-      Ligar(id, espaco.id);
-      // A aba em uso está nele (a janela que a extensão abriu): a janela
-      // mostra o espaço novo.
-      if (model_->active_index() != TabStripModel::kNoTab &&
-          model_->GetTabGroupForTab(model_->active_index()) == id) {
-        model_->EnterFocusMode(id);
-        espaco_visivel_ = espaco.id;
-        espaco_a_manter_.clear();
-      }
+      LigarTemporario(id, do_claude);
     }
     return true;
+  }
+
+  // O espaço da pessoa (não temporário) com esse nome.
+  std::optional<std::string> EspacoDaPessoaPeloNome(
+      const std::string& nome) const {
+    if (nome.empty()) {
+      return std::nullopt;
+    }
+    for (const Espaco& existente : Todos(Perfil())) {
+      if (!existente.temporario &&
+          (existente.nome == nome ||
+           base::UTF16ToUTF8(Titulo(existente)) == nome)) {
+        return existente.id;
+      }
+    }
+    return std::nullopt;
+  }
+
+  // Um espaço temporário só do grupo `id`, nesta janela. O do Claude se chama
+  // "Claude", no laranja dele (sempre: o grupo muda de nome e de cor com a
+  // sessão), e no container das abas que ele abriu (o escolhido pra ele, ou o
+  // do espaço de onde a aba veio), pra uma aba nova nele cair no mesmo lugar.
+  void LigarTemporario(const tab_groups::TabGroupId& id, bool do_claude) {
+    const TabGroup* grupo = model_->group_model()->GetTabGroup(id);
+    if (!grupo) {
+      return;
+    }
+    std::string container;
+    if (do_claude) {
+      // Reaberto depois (Ctrl+Shift+T, janela fechada), volta com o mesmo
+      // id: é o do Claude de novo, não um espaço da pessoa.
+      claude::MarcarGrupo(id.ToString());
+      for (int i = 0; i < model_->count(); ++i) {
+        if (model_->GetTabGroupForTab(i) == id) {
+          container =
+              containers::IdForWebContents(model_->GetWebContentsAt(i))
+                  .value_or(std::string());
+          break;
+        }
+      }
+    }
+    const Espaco espaco = Criar(
+        Perfil(),
+        do_claude ? "Claude" : base::UTF16ToUTF8(grupo->visual_data()->title()),
+        "",
+        do_claude ? std::string(claude::kCor)
+                  : CorDaPaleta(grupo->visual_data()->color()),
+        container, /*temporario=*/true);
+    Ligar(id, espaco.id);
+    LembrarTitulo(Perfil(), id.ToString(), grupo->visual_data()->title());
+    // A aba em uso está nele (a janela que a extensão abriu): a janela
+    // mostra o espaço novo.
+    if (model_->active_index() != TabStripModel::kNoTab &&
+        model_->GetTabGroupForTab(model_->active_index()) == id) {
+      model_->EnterFocusMode(id);
+      espaco_visivel_ = espaco.id;
+      espaco_a_manter_.clear();
+    }
   }
 
   // Regras da janela: todo grupo é de um espaço, toda aba solta (não fixada)
@@ -1854,7 +2103,7 @@ class FaixaDeEspacos : public views::View,
     if (!limpou_temporarios_ && !SessionRestore::IsRestoring(perfil) &&
         grupos_salvos::Pronto(perfil)) {
       limpou_temporarios_ = true;
-      LimparTemporarios(perfil->GetWeakPtr());
+      LimparTemporarios(perfil->GetWeakPtr(), /*tentativas=*/0);
       PodarGruposUmaVez(perfil);
     }
 
@@ -1870,10 +2119,18 @@ class FaixaDeEspacos : public views::View,
     // janela ou uma nova): a janela fica nele, com uma aba nova, em vez de
     // pular pro espaço da aba que o Chromium ativou. O temporário sem grupo
     // acabou: a janela vai pro espaço da aba ativa.
+    // Com a aba ativa solta (a janela que a extensão abriu: o Norte pôs a aba
+    // no espaço da pessoa e a extensão tirou, pra agrupar na dela) não recria:
+    // as soltas, mais abaixo, refazem o grupo com ela, sem uma "Nova guia"
+    // que segurava a janela e às vezes fechava a aba da extensão.
+    const bool ativa_solta =
+        model_->active_index() != TabStripModel::kNoTab &&
+        !model_->IsTabPinned(model_->active_index()) &&
+        !model_->GetTabGroupForTab(model_->active_index());
     if (!espaco_visivel_.empty() && !GrupoDoEspaco(espaco_visivel_)) {
       if (Temporario(espaco_visivel_)) {
         espaco_visivel_.clear();
-      } else if (Get(perfil, espaco_visivel_)) {
+      } else if (Get(perfil, espaco_visivel_) && !ativa_solta) {
         Focar(espaco_visivel_);
       }
     }
@@ -1889,18 +2146,41 @@ class FaixaDeEspacos : public views::View,
       const TabGroup* grupo = model_->group_model()->GetTabGroup(id);
       const std::string nome =
           base::UTF16ToUTF8(grupo->visual_data()->title());
-      std::optional<std::string> espaco;
-      for (const Espaco& existente : Todos(perfil)) {
-        if (!nome.empty() && (existente.nome == nome ||
-                              base::UTF16ToUTF8(Titulo(existente)) == nome)) {
-          espaco = existente.id;
-          break;
+      // O grupo do Claude que voltou sem a ligação (Ctrl+Shift+T, reabrir a
+      // janela fechada): de novo o espaço temporário dele, nesta janela.
+      // Antes virava um espaço da pessoa "Claude", que não fechava mais e
+      // engolia pelo nome todo grupo do Claude depois.
+      if (claude::GrupoDoClaude(id.ToString())) {
+        LigarTemporario(id, /*do_claude=*/true);
+        continue;
+      }
+      // O grupo de um temporário que a sessão restaurada trouxe (id novo):
+      // volta pro espaço dele, só nesta janela. (O TemporarioPeloTitulo não
+      // pega título que é nome de espaço da pessoa: esse é o grupo dela.)
+      if (std::optional<Espaco> temporario =
+              TemporarioPeloTitulo(nome, grupo->visual_data()->color())) {
+        Ligar(id, temporario->id);
+        if (DoClaude(*temporario)) {
+          claude::MarcarGrupo(id.ToString());
         }
+        continue;
+      }
+      std::optional<std::string> espaco = EspacoDaPessoaPeloNome(nome);
+      // Do Claude sem espaço que o espere: o nome ("Claude…"), o andamento
+      // na frente (⌛ 🔔 ✅, só ele põe) ou o título de um espaço dele que
+      // fechou com o grupo ainda na sessão gravada.
+      if (!espaco &&
+          (claude::NomeDoClaude(nome) || claude::ComStatus(nome) ||
+           EsquecerTemporarioFechado(perfil,
+                                     std::string(claude::SemStatus(nome))))) {
+        LigarTemporario(id, /*do_claude=*/true);
+        continue;
       }
       // Grupo sem nome (aba solta de outra janela, sessão antiga): é do
       // espaço atual.
       if (!espaco && nome.empty()) {
-        espaco = EspacoAtual();
+        const std::string atual = EspacoAtual();
+        espaco = Temporario(atual) ? EspacoDaPessoa() : atual;
       }
       // O espaço já tem grupo nesta janela: junta as abas nele.
       if (espaco) {
@@ -1951,6 +2231,12 @@ class FaixaDeEspacos : public views::View,
         const std::optional<tab_groups::TabGroupId> grupo = aba->GetGroup();
         if (grupo &&
             EspacoDoGrupo(perfil, grupo->ToString()) == espaco_visivel_) {
+          continue;
+        }
+        // O arrasto é de qualquer janela (TabDragController::IsActive): a aba
+        // que a extensão abriu e agrupou no meio dele não chegou arrastada.
+        // Tirar do grupo dela fazia a extensão largar o grupo e abrir outro.
+        if (grupo && GrupoTemporario(perfil, grupo->ToString())) {
           continue;
         }
         mover.push_back(index);
@@ -2038,9 +2324,16 @@ class FaixaDeEspacos : public views::View,
       }
     }
     if (!soltas.empty()) {
+      // Nunca pro grupo de um temporário: aba solta com o do Claude na tela
+      // é a que a extensão tirou do grupo dela (ou uma aba nova da pessoa), e
+      // devolver segurava o espaço do Claude aberto depois que ele fechava
+      // as abas dele. Vai pro espaço da pessoa nesta janela.
       std::optional<tab_groups::TabGroupId> alvo = model_->GetFocusedGroup();
+      if (alvo && GrupoTemporario(perfil, alvo->ToString())) {
+        alvo.reset();
+      }
       if (!alvo) {
-        alvo = GrupoDoEspaco(EspacoDaJanela());
+        alvo = GrupoDoEspaco(EspacoDaPessoa());
       }
       if (alvo && !model_->group_model()->ContainsTabGroup(*alvo)) {
         alvo.reset();
@@ -2049,7 +2342,7 @@ class FaixaDeEspacos : public views::View,
         MoverParaGrupo(Abas(soltas), *alvo, /*no_fim=*/true);
       } else {
         const tab_groups::TabGroupId novo = model_->AddToNewGroup(soltas);
-        Ligar(novo, EspacoDaJanela());
+        Ligar(novo, EspacoDaPessoa());
       }
     }
 
@@ -2071,6 +2364,17 @@ class FaixaDeEspacos : public views::View,
       }
     }
 
+    // O espaço do Claude que a janela mostrava fechou: o Chromium ativou a
+    // aba vizinha, que pode ser de outro espaço da pessoa; a janela volta pro
+    // que ela mostrava antes do Claude.
+    if (!voltar_pra_.empty()) {
+      const std::string alvo = std::move(voltar_pra_);
+      voltar_pra_.clear();
+      if (Get(perfil, alvo) && !Temporario(alvo) && EspacoAtual() != alvo) {
+        Focar(alvo);
+      }
+    }
+
     for (const tab_groups::TabGroupId& id :
          model_->group_model()->ListTabGroups()) {
       if (std::optional<std::string> espaco =
@@ -2080,6 +2384,9 @@ class FaixaDeEspacos : public views::View,
     }
     if (espaco_visivel_.empty() && model_->GetFocusedGroup()) {
       espaco_visivel_ = EspacoAtual();
+    }
+    if (!espaco_visivel_.empty() && !Temporario(espaco_visivel_)) {
+      espaco_da_pessoa_ = espaco_visivel_;
     }
     if (std::exchange(entrou_aba_, false)) {
       FecharNovasGuiasVazias();
@@ -2093,7 +2400,10 @@ class FaixaDeEspacos : public views::View,
   void FecharNovasGuiasVazias() {
     const std::optional<tab_groups::TabGroupId> grupo =
         model_->GetFocusedGroup();
-    if (!grupo || !model_->group_model()->ContainsTabGroup(*grupo)) {
+    // As abas do temporário são da extensão (a do Claude abre as dela numa
+    // nova guia e navega depois).
+    if (!grupo || !model_->group_model()->ContainsTabGroup(*grupo) ||
+        GrupoTemporario(Perfil(), grupo->ToString())) {
       return;
     }
     const gfx::Range faixa =
@@ -2223,18 +2533,33 @@ class FaixaDeEspacos : public views::View,
       return;
     }
     AtualizarTom();
-    const std::vector<Espaco> todos = Todos(Perfil());
+    const std::vector<Espaco> todos = Navegaveis();
     const std::string atual = EspacoAtual();
-    bolinhas_->RemoveAllChildViews();
+    // A troca de foco não precisa recriar os botões. Preserva o foco do
+    // teclado, o hover e a animação da seleção nas duas bolinhas.
+    const bool mesma_lista = std::ranges::equal(
+        bolinhas_->children(), todos,
+        [](const views::View* view, const Espaco& espaco) {
+          return static_cast<const Bolinha*>(view)->Representa(espaco);
+        });
+    if (!mesma_lista) {
+      bolinhas_->RemoveAllChildViews();
+    }
     std::u16string titulo;
-    for (const Espaco& espaco : todos) {
+    for (size_t i = 0; i < todos.size(); ++i) {
+      const Espaco& espaco = todos[i];
       if (espaco.id == atual) {
         titulo = Titulo(espaco);
       }
-      bolinhas_->AddChildView(std::make_unique<Bolinha>(
-          espaco.cor, espaco.id == atual, Titulo(espaco),
-          base::BindRepeating(&FaixaDeEspacos::Focar, base::Unretained(this),
-                              espaco.id)));
+      if (mesma_lista) {
+        static_cast<Bolinha*>(bolinhas_->children()[i])
+            ->DefinirAtual(espaco.id == atual);
+      } else {
+        bolinhas_->AddChildView(std::make_unique<Bolinha>(
+            espaco, espaco.id == atual,
+            base::BindRepeating(&FaixaDeEspacos::Focar, base::Unretained(this),
+                                espaco.id)));
+      }
     }
     titulo_->SetText(titulo);
     if (auto* cabecalho = static_cast<TituloDoEspaco*>(
@@ -2336,9 +2661,15 @@ class FaixaDeEspacos : public views::View,
   // O espaço que esta janela mostra (vazio numa janela recém-criada, até o
   // primeiro Garantir). Não muda no meio de um arrasto.
   std::string espaco_visivel_;
+  // O último espaço da pessoa (não temporário) que esta janela mostrou: pra
+  // onde vão as abas soltas com o do Claude na tela (EspacoDaPessoa).
+  std::string espaco_da_pessoa_;
+  // O temporário que a janela mostrava fechou: o espaço da pessoa pra onde
+  // ela volta (anotado no kClosed, usado no Garantir).
+  std::string voltar_pra_;
   // Animação da troca de espaço (AnimarTroca).
   int geracao_da_troca_ = 0;
-  bool camada_da_troca_ = false;
+  std::optional<bool> sentido_do_giro_;
   // A cor da lateral do espaço anterior, esmaecendo (EsmaecerCorAnterior),
   // e a da moldura no começo de uma troca (Focar).
   std::unique_ptr<ui::LayerSolidColor> cor_anterior_;
@@ -2467,6 +2798,19 @@ std::unique_ptr<views::View> CriarTitulo(BrowserWindowInterface* browser) {
     faixa->DefinirTitulo(titulo.get());
   }
   return titulo;
+}
+
+std::vector<std::string> GruposDaJanela(BrowserWindowInterface* browser) {
+  std::vector<std::string> grupos;
+  TabStripModel* model = browser ? browser->GetTabStripModel() : nullptr;
+  if (!model || !model->group_model()) {
+    return grupos;
+  }
+  for (const tab_groups::TabGroupId& id :
+       model->group_model()->ListTabGroups()) {
+    grupos.push_back(id.ToString());
+  }
+  return grupos;
 }
 
 void IrPara(BrowserWindowInterface* browser, const std::string& espaco) {

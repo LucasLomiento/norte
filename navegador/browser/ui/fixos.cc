@@ -61,6 +61,7 @@
 #include "navegador/browser/ui/abas/abas.h"
 #include "navegador/browser/ui/containers/containers_ui.h"
 #include "navegador/browser/ui/espacos.h"
+#include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -76,7 +77,8 @@
 #include "ui/compositor/paint_recorder.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
-#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/slide_animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
@@ -84,9 +86,12 @@
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/gfx/geometry/transform_util.h"
+#include "ui/gfx/paint_vector_icon.h"
+#include "ui/gfx/scoped_canvas.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/animation/animation_builder.h"
+#include "ui/views/animation/animation_delegate_views.h"
 #include "ui/views/border.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/controls/button/button.h"
@@ -119,6 +124,7 @@ namespace {
 // Medidas das abas da lateral: destaque de 30, uma
 // linha a cada 35, cantos 8; ícone 16 a 8 da borda e texto a 32.
 constexpr int kAlturaLinha = 30;
+constexpr int kPassoDaLinha = kAlturaLinha + visual::kEspacoEntreAbas;
 constexpr int kRaio = 8;
 constexpr int kRecuoDaPasta = 12;
 // Linha embaixo dos fixados: 1 de altura, 5 em cima e embaixo, 12 dos lados.
@@ -279,6 +285,11 @@ class LinhaDoSite : public views::Button {
   const Site& site() const { return site_; }
   views::Label& rotulo() { return *titulo_; }
 
+  void Recuar(int recuo) {
+    static_cast<views::BoxLayout*>(GetLayoutManager())
+        ->set_inside_border_insets(gfx::Insets::TLBR(0, 8 + recuo, 0, 4));
+  }
+
   // Clique duplo renomeia. Quem conta é a área (clique_duplo_): o primeiro
   // clique pode refazer a linha (a pasta abre ou fecha), e aí o Views não
   // marca o segundo como duplo.
@@ -381,10 +392,10 @@ class CabecalhoDaPasta : public views::Button {
                    bool aberta,
                    int recuo,
                    base::RepeatingClosure alternar)
-      : views::Button(std::move(alternar)), aberta_(aberta) {
+      : views::Button(std::move(alternar)), aberta_(aberta), abertura_(aberta) {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal,
-        gfx::Insets::TLBR(0, 8 + recuo, 0, 8), 8));
+        gfx::Insets::TLBR(0, 8 + recuo, 0, 8 + kSeta + 8), 8));
     layout->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kCenter);
     icone_ = AddChildView(std::make_unique<views::ImageView>());
@@ -397,11 +408,19 @@ class CabecalhoDaPasta : public views::Button {
         13 - gfx::FontList().GetFontSize()));
     nome_->SetCanProcessEventsWithinSubtree(false);
     layout->SetFlexForView(nome_, 1);
-    seta_ = AddChildView(std::make_unique<views::ImageView>());
-    seta_->SetCanProcessEventsWithinSubtree(false);
     SetPreferredSize(gfx::Size(0, kAlturaLinha));
     GetViewAccessibility().SetName(u"Pasta " + base::UTF8ToUTF16(nome));
+    if (aberta) {
+      GetViewAccessibility().SetIsExpanded();
+    } else {
+      GetViewAccessibility().SetIsCollapsed();
+    }
     SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
+  }
+
+  void MostrarAbertura(double abertura) {
+    abertura_ = abertura;
+    SchedulePaint();
   }
 
   void OnThemeChanged() override {
@@ -412,14 +431,25 @@ class CabecalhoDaPasta : public views::Button {
         aberta_ ? vector_icons::kFolderOpenIcon
                 : vector_icons::kFolderFlippableIcon,
         cor, 16));
-    seta_->SetImage(ui::ImageModel::FromVectorIcon(
-        aberta_ ? vector_icons::kKeyboardArrowDownIcon
-                : kKeyboardArrowRightIcon,
-        cor, 14));
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
-    PintarFundo(canvas, *this, /*ativa=*/false, abas::PonteiroEmCima(this));
+    PintarFundo(canvas, *this, /*ativa=*/false,
+                (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) &&
+                    abas::PonteiroEmCima(this));
+    // Gira junto com o recorte. Pintar aqui dispensa uma camada separada
+    // pra seta, que ficava com um quadrado opaco durante o giro.
+    gfx::ScopedCanvas escopo(canvas);
+    canvas->Translate(
+        gfx::Vector2d(GetMirroredXWithWidthInView(width() - 8 - kSeta, kSeta),
+                      (height() - kSeta) / 2));
+    gfx::Transform giro;
+    giro.Rotate(90 * abertura_);
+    canvas->Transform(
+        gfx::TransformAboutPivot(gfx::PointF(kSeta / 2, kSeta / 2), giro));
+    gfx::PaintVectorIcon(
+        canvas, kKeyboardArrowRightIcon, kSeta,
+        GetColorProvider()->GetColor(kColorTabForegroundInactiveFrameActive));
   }
 
   void OnMouseEntered(const ui::MouseEvent& event) override {
@@ -433,13 +463,43 @@ class CabecalhoDaPasta : public views::Button {
   }
 
  private:
-  bool aberta_;
+  static constexpr int kSeta = 14;
+  const bool aberta_;
+  double abertura_;
   raw_ptr<views::ImageView> icone_ = nullptr;
   raw_ptr<views::Label> nome_ = nullptr;
-  raw_ptr<views::ImageView> seta_ = nullptr;
 };
 
 BEGIN_METADATA(CabecalhoDaPasta)
+END_METADATA
+
+// A primeira linha (o cabeçalho ou o site ativo) fica inteira. O restante
+// aparece por recorte, sem espremer texto, ícones ou alvos de clique.
+class TrechoDaPasta : public views::View {
+  METADATA_HEADER(TrechoDaPasta, views::View)
+
+ public:
+  void MostrarAbertura(double abertura, int altura_da_lateral) {
+    // Numa pasta grande, animar a altura toda revelaria a parte visível
+    // no primeiro quadro. No fim, libera o restante para rolar.
+    int altura = (static_cast<int>(children().size()) - 1) * kPassoDaLinha;
+    if (abertura < 1.0) {
+      altura = gfx::Tween::LinearIntValueBetween(
+          abertura, 0, std::min(altura, altura_da_lateral));
+    }
+    SetPreferredSize(gfx::Size(0, kAlturaLinha + altura));
+  }
+
+  void Layout(PassKey) override {
+    int y = 0;
+    for (views::View* linha : children()) {
+      linha->SetBounds(0, y, width(), kAlturaLinha);
+      y += kPassoDaLinha;
+    }
+  }
+};
+
+BEGIN_METADATA(TrechoDaPasta)
 END_METADATA
 
 // Um favorito: ladrilho com o ícone do site (54x41, cantos 8, um pouco mais
@@ -473,8 +533,7 @@ class Ladrilho : public views::Button {
   void StateChanged(ButtonState old_state) override {
     views::Button::StateChanged(old_state);
     const bool apertado = GetState() == STATE_PRESSED;
-    if (apertado == (old_state == STATE_PRESSED) ||
-        !gfx::Animation::ShouldRenderRichAnimation()) {
+    if (apertado == (old_state == STATE_PRESSED) || !movimento::Permitido()) {
       return;
     }
     if (!layer()) {
@@ -730,6 +789,7 @@ BEGIN_METADATA(LinhaNaLista)
 END_METADATA
 
 class AreaDeFixos : public views::View,
+                    public views::AnimationDelegateViews,
                     public TabStripModelObserver,
                     public views::ContextMenuController,
                     public ui::SimpleMenuModel::Delegate {
@@ -737,7 +797,8 @@ class AreaDeFixos : public views::View,
 
  public:
   AreaDeFixos(BrowserWindowInterface* browser, views::View* lateral)
-      : browser_(browser),
+      : views::AnimationDelegateViews(this),
+        browser_(browser),
         model_(browser->GetTabStripModel()),
         lateral_(lateral) {
     SetLayoutManager(std::make_unique<views::BoxLayout>(
@@ -1315,6 +1376,41 @@ class AreaDeFixos : public views::View,
     ReconstruirDepois();
   }
 
+  // Só anima um pedido explícito. Trocar de espaço, restaurar a sessão e
+  // soltar um item numa pasta já devem mostrar a lista definitiva.
+  void AlternarPasta(const std::string& id) {
+    // Dois cliques antes da tarefa de reconstruir se anulam.
+    animar_pasta_ = animar_pasta_ == id ? std::string() : id;
+    DefinirPastaAberta(id, !pastas_abertas_.contains(id));
+  }
+
+  void AnimationProgressed(const gfx::Animation* animation) override {
+    MostrarAbertura();
+  }
+
+  void MostrarAbertura() {
+    const double abertura = abertura_.GetCurrentValue();
+    cabecalho_animado_->MostrarAbertura(abertura);
+    trecho_da_pasta_->MostrarAbertura(abertura, lateral_->height());
+    if (trecho_da_ativa_) {
+      trecho_da_ativa_->MostrarAbertura(abertura, lateral_->height());
+      // Se a ativa está numa subpasta, fechada ela fica um nível abaixo
+      // do cabeçalho. Acompanha o recuo sem saltar no último quadro.
+      auto* ativa =
+          static_cast<LinhaDoSite*>(trecho_da_ativa_->children().front());
+      ativa->Recuar(gfx::Tween::LinearIntValueBetween(
+          abertura, (niveis_.at(cabecalho_animado_) + 1) * kRecuoDaPasta,
+          niveis_.at(ativa) * kRecuoDaPasta));
+    }
+  }
+
+  void AnimationEnded(const gfx::Animation* animation) override {
+    if (abertura_.GetCurrentValue() == 0) {
+      // Agora pode desmontar as linhas que saíram de vista.
+      ReconstruirDepois();
+    }
+  }
+
   void CriarPastaNaLateral(const std::string& espaco,
                           const std::string& dentro,
                           const std::string& nome) {
@@ -1417,6 +1513,23 @@ class AreaDeFixos : public views::View,
   void Reconstruir() {
     reconstrucao_pendente_ = false;
     CancelarArrasto();
+    // Um segundo clique no meio do movimento parte da altura já revelada.
+    const bool atualizar_hover =
+        !animar_pasta_.empty() ||
+        (cabecalho_animado_ && abertura_.GetCurrentValue() == 0);
+    const bool abrindo = pastas_abertas_.contains(animar_pasta_);
+    double inicio = abrindo ? 0.0 : 1.0;
+    if (cabecalho_animado_ && IdDaLinha(cabecalho_animado_) == animar_pasta_) {
+      inicio = abertura_.GetCurrentValue();
+    }
+    if (!animar_pasta_.empty() &&
+        (!movimento::Permitido() || inicio == (abrindo ? 1.0 : 0.0))) {
+      animar_pasta_.clear();
+    }
+    abertura_.Reset(inicio);
+    cabecalho_animado_ = nullptr;
+    trecho_da_pasta_ = nullptr;
+    trecho_da_ativa_ = nullptr;
     RemoveAllChildViews();
     linhas_.clear();
     ladrilhos_.clear();
@@ -1456,6 +1569,17 @@ class AreaDeFixos : public views::View,
     mostrado_de_pasta_fechada_.reset();
     AdicionarEntradas(entradas, /*nivel=*/0, /*pasta=*/std::string(),
                       SiteDaAba(model_->GetActiveWebContents()));
+    animar_pasta_.clear();
+    if (cabecalho_animado_) {
+      MostrarAbertura();
+      abertura_.SetSlideDuration(abrindo ? base::Milliseconds(170)
+                                         : base::Milliseconds(140));
+      if (abrindo) {
+        abertura_.Show();
+      } else {
+        abertura_.Hide();
+      }
+    }
     if (!entradas.empty()) {
       divisor_ = AddChildView(std::make_unique<Divisor>(browser_));
     }
@@ -1465,6 +1589,12 @@ class AreaDeFixos : public views::View,
                                : nullptr);
     AtualizarEstados();
     PreferredSizeChanged();
+    if (atualizar_hover && abas::PonteiroEmCima(this)) {
+      // O cabeçalho sob o ponteiro foi trocado. Dar a entrada ao novo
+      // botão para ele também receber a saída, mesmo com o mouse parado.
+      GetWidget()->LayoutRootViewIfNecessary();
+      GetWidget()->SynthesizeMouseMoveEvent();
+    }
   }
 
   // --- Renomear no lugar (clique duplo) -------------------------------------
@@ -1507,24 +1637,36 @@ class AreaDeFixos : public views::View,
   void AdicionarEntradas(const std::vector<Entrada>& entradas,
                          int nivel,
                          const std::string& pasta,
-                         const std::optional<std::string>& site_ativo) {
+                         const std::optional<std::string>& site_ativo,
+                         bool recortar = false) {
     for (const Entrada& entrada : entradas) {
       if (!entrada.pasta) {
-        AdicionarSite(entrada.site, nivel, pasta);
+        AdicionarSite(entrada.site, nivel, pasta, recortar,
+                      site_ativo == entrada.id);
         continue;
       }
       const bool aberta = pastas_abertas_.contains(entrada.id);
       tem_pasta_fechada_ |= !aberta;
-      auto* cabecalho = AddChildView(std::make_unique<CabecalhoDaPasta>(
-          entrada.nome, aberta, nivel * kRecuoDaPasta,
-          base::BindRepeating(&AreaDeFixos::DefinirPastaAberta,
-                              base::Unretained(this), entrada.id, !aberta)));
+      const bool animar = entrada.id == animar_pasta_;
+      if (animar) {
+        trecho_da_pasta_ = AddChildView(std::make_unique<TrechoDaPasta>());
+      }
+      auto* cabecalho =
+          PaiDaLinha(recortar || animar)
+              ->AddChildView(std::make_unique<CabecalhoDaPasta>(
+                  entrada.nome, aberta, nivel * kRecuoDaPasta,
+                  base::BindRepeating(&AreaDeFixos::AlternarPasta,
+                                      base::Unretained(this), entrada.id)));
+      if (animar) {
+        cabecalho_animado_ = cabecalho;
+      }
       cabecalho->set_context_menu_controller(this);
       ids_[cabecalho] = entrada.id;
       niveis_[cabecalho] = nivel;
       pais_[cabecalho] = pasta;
-      if (aberta) {
-        AdicionarEntradas(entrada.itens, nivel + 1, entrada.id, site_ativo);
+      if (aberta || animar) {
+        AdicionarEntradas(entrada.itens, nivel + 1, entrada.id, site_ativo,
+                          recortar || animar);
       } else {
         JuntarSites(entrada, em_pasta_fechada_);
         if (site_ativo) {
@@ -1533,7 +1675,8 @@ class AreaDeFixos : public views::View,
           std::string de_quem;
           if (const Entrada* site =
                   SiteNaPasta(entrada, *site_ativo, &de_quem)) {
-            AdicionarSite(site->site, nivel + 1, de_quem);
+            AdicionarSite(site->site, nivel + 1, de_quem, recortar,
+                          /*ativa=*/true);
             mostrado_de_pasta_fechada_ = site->id;
           }
         }
@@ -1571,15 +1714,32 @@ class AreaDeFixos : public views::View,
     return nullptr;
   }
 
-  void AdicionarSite(const Site& site, int nivel, const std::string& pasta) {
-    auto* linha = AddChildView(std::make_unique<LinhaDoSite>(
-        site, nivel * kRecuoDaPasta,
-        base::BindRepeating(&AreaDeFixos::Abrir, base::Unretained(this),
-                            site.id),
-        base::BindRepeating(&AreaDeFixos::FecharAbaDoSite,
-                            base::Unretained(this), site.id),
-        base::BindRepeating(&AreaDeFixos::CliqueDuplo, base::Unretained(this),
-                            site.id)));
+  views::View* PaiDaLinha(bool recortar) {
+    if (!recortar) {
+      return this;
+    }
+    return trecho_da_ativa_ ? trecho_da_ativa_.get() : trecho_da_pasta_.get();
+  }
+
+  void AdicionarSite(const Site& site,
+                     int nivel,
+                     const std::string& pasta,
+                     bool recortar,
+                     bool ativa) {
+    // O site ativo continua visível mesmo fechada. As linhas de cima e
+    // de baixo dele se recolhem em dois trechos, no mesmo ritmo.
+    if (recortar && ativa) {
+      trecho_da_ativa_ = AddChildView(std::make_unique<TrechoDaPasta>());
+    }
+    auto* linha =
+        PaiDaLinha(recortar)->AddChildView(std::make_unique<LinhaDoSite>(
+            site, nivel * kRecuoDaPasta,
+            base::BindRepeating(&AreaDeFixos::Abrir, base::Unretained(this),
+                                site.id),
+            base::BindRepeating(&AreaDeFixos::FecharAbaDoSite,
+                                base::Unretained(this), site.id),
+            base::BindRepeating(&AreaDeFixos::CliqueDuplo,
+                                base::Unretained(this), site.id)));
     linha->set_context_menu_controller(this);
     linhas_.push_back(linha);
     ids_[linha] = site.id;
@@ -1815,6 +1975,11 @@ class AreaDeFixos : public views::View,
   // Cada janela começa com todas as pastas fechadas. Os ids são únicos
   // entre espaços, então trocar de espaço preserva as escolhas da janela.
   std::set<std::string> pastas_abertas_;
+  std::string animar_pasta_;
+  gfx::SlideAnimation abertura_{this};
+  raw_ptr<CabecalhoDaPasta> cabecalho_animado_ = nullptr;
+  raw_ptr<TrechoDaPasta> trecho_da_pasta_ = nullptr;
+  raw_ptr<TrechoDaPasta> trecho_da_ativa_ = nullptr;
   bool tem_pasta_fechada_ = false;
   // Os sites dentro de pastas fechadas, e o que está à vista por ser o da
   // aba ativa (um só: a aba ativa é uma).
@@ -1888,6 +2053,11 @@ class AreaDeFixos : public views::View,
   AlvoDeAba alvo_de_aba_{this};
 
   gfx::Rect AreaDe(views::View* view) {
+    // Uma linha recortada não pode pegar um arrasto destinado à de baixo.
+    if (views::IsViewClass<TrechoDaPasta>(view->parent())) {
+      return gfx::ToEnclosingRect(views::View::ConvertRectToTarget(
+          view, this, gfx::RectF(view->GetVisibleBounds())));
+    }
     return gfx::ToEnclosingRect(views::View::ConvertRectToTarget(
         view->parent(), this, gfx::RectF(view->bounds())));
   }

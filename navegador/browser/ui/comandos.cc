@@ -92,7 +92,10 @@ std::vector<NavegadorComando> Lista(Profile* perfil) {
   lista.push_back({"descarregar_outros", u"Descarregar os outros espaços",
                    u"memoria workspace"});
   Profile* original = perfil->GetOriginalProfile();
-  for (const espacos::Espaco& espaco : espacos::Todos(original)) {
+  // Os da janela em que o comando roda: o temporário (o do Claude) só na
+  // janela dele.
+  for (const espacos::Espaco& espaco :
+       espacos::DaJanela(original, espacos::GruposDaJanela(Janela(perfil)))) {
     lista.push_back({"espaco:" + espaco.id,
                      u"Ir para o espaço " + base::UTF8ToUTF16(espaco.nome),
                      u"workspace"});

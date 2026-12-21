@@ -33,9 +33,17 @@ namespace navegador::espacos {
 
 // [{ "id", "nome", "icone", "cor", "container" }], na ordem da faixa.
 inline constexpr char kListaPref[] = "navegador.espacos.lista";
-// { "<token do grupo de abas>": "<id do espaço>" }. O token do grupo se
-// mantém quando a sessão é restaurada.
+// { "<token do grupo de abas>": "<id do espaço>" }. O token se mantém no
+// Ctrl+Shift+T e na janela reaberta; a sessão restaurada (reinício) dá ids
+// novos aos grupos, e eles voltam pros espaços pelo título (o da pessoa pelo
+// nome, o temporário pelo Espaco::titulo_do_grupo).
 inline constexpr char kGruposPref[] = "navegador.espacos.grupos";
+// Títulos de grupo (sem o andamento) dos últimos espaços do Claude que
+// fecharam, os mais novos no fim (no máximo 10). A sessão gravada pode ainda
+// ter o grupo (o Norte saiu ou caiu logo depois de a aba fechar) e ele volta
+// com id novo: com o título aqui, volta como espaço do Claude, não da pessoa.
+inline constexpr char kTemporariosFechadosPref[] =
+    "navegador.espacos.temporarios_fechados";
 // Último espaço usado: janela nova (ou aba solta) vai pra ele.
 inline constexpr char kAtivoPref[] = "navegador.espacos.ativo";
 // { "<ação>": "Ctrl+Alt+Right" }: só os atalhos trocados pela pessoa
@@ -125,6 +133,11 @@ struct Espaco {
   // Sites cujos links vindos de outros apps abrem neste espaço, como o
   // escreveram ("github.com, figma.com"; ver rotas.h).
   std::string sites;
+  // Só no temporário: o título que a extensão deu ao grupo, sem o andamento
+  // do Claude (⌛ 🔔 ✅). A sessão restaurada volta com grupos de id novo, e
+  // é por ele que o grupo reencontra o espaço (o título do grupo é da
+  // extensão, não o nome do espaço).
+  std::string titulo_do_grupo;
 };
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
@@ -143,6 +156,14 @@ void Atualizar(Profile* profile, const Espaco& espaco);
 // sobrar um da pessoa).
 bool PodeRemover(Profile* profile, std::string_view id);
 void Remover(Profile* profile, std::string_view id);
+// kTemporariosFechadosPref: guarda um título; tira (e diz se estava).
+void LembrarTemporarioFechado(Profile* profile, const std::string& titulo);
+bool EsquecerTemporarioFechado(Profile* profile, const std::string& titulo);
+// Os espaços que uma janela mostra: os da pessoa e os temporários (o do
+// Claude) que têm grupo nela. `grupos`: os grupos de abas da janela
+// (TabGroupId::ToString()). O temporário é só da janela em que nasceu.
+std::vector<Espaco> DaJanela(Profile* profile,
+                             const std::vector<std::string>& grupos);
 // Muda de posição na faixa (índice na lista nova).
 void Mover(Profile* profile, std::string_view id, size_t posicao);
 

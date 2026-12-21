@@ -16,7 +16,8 @@ import shlex
 import subprocess
 import sys
 
-SRC = os.path.expanduser("~/Work/navegador-chromium/src")
+# Caminho real: a árvore mudou de pasta (o antigo é um link) e o gn grava o real.
+SRC = os.path.realpath(os.path.expanduser("~/Work/navegador-chromium/src"))
 # O out/release é o que se compila pro pacote; o out/dev fica pra trás.
 # CHECAR_OUT=out/dev pra usar outro.
 OUT = os.path.join(SRC, os.environ.get(

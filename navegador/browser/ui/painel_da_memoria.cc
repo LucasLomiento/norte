@@ -53,6 +53,7 @@
 #include "navegador/browser/ui/containers/containers_ui.h"
 #include "navegador/browser/ui/containers/espaco.h"
 #include "navegador/browser/ui/links.h"
+#include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "third_party/skia/include/core/SkPath.h"
@@ -67,7 +68,7 @@
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
-#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
@@ -117,6 +118,7 @@ constexpr int kLarguraMaxima = 980;
 constexpr int kAlturaMaxima = 700;
 constexpr int kCabecalho = 60;
 constexpr int kFiltros = 44;
+constexpr int kCabecalhoCompacto = 500;
 constexpr int kRodape = 36;
 // O detalhe do resultado à direita, quando o cartão é largo.
 constexpr int kLarguraDoDetalhe = 330;
@@ -636,43 +638,44 @@ class Vazio : public views::View {
     }
   }
 
-  gfx::Size CalculatePreferredSize(
-      const views::SizeBounds& disponivel) const override {
-    return gfx::Size(0, 300);
-  }
-
   void Layout(PassKey) override {
     if (botao_) {
       const gfx::Size tamanho = botao_->GetPreferredSize();
-      botao_->SetBounds((width() - tamanho.width()) / 2, AlturaDoTexto() + 18,
+      const int y = Compacto() ? InicioDoTexto() + 3 * 19 + 4 : 246;
+      botao_->SetBounds((width() - tamanho.width()) / 2, y,
                         tamanho.width(), tamanho.height());
     }
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
     const int centro = width() / 2;
-    // O símbolo num círculo suave.
-    cc::PaintFlags circulo;
-    circulo.setAntiAlias(true);
-    circulo.setColor(Cor(this, ui::kColorSysSurface4));
-    canvas->DrawCircle(gfx::PointF(centro, 72), 30, circulo);
-    const gfx::ImageSkia simbolo = gfx::CreateVectorIcon(
-        *icone_, 26, Cor(this, ui::kColorSysOnSurfaceSecondary));
-    canvas->DrawImageInt(simbolo, centro - 13, 72 - 13);
+    // Com pouca altura, dê prioridade à explicação e ao botão.
+    if (!Compacto()) {
+      cc::PaintFlags circulo;
+      circulo.setAntiAlias(true);
+      circulo.setColor(Cor(this, ui::kColorSysSurface4));
+      canvas->DrawCircle(gfx::PointF(centro, 72), 30, circulo);
+      const gfx::ImageSkia simbolo = gfx::CreateVectorIcon(
+          *icone_, 26, Cor(this, ui::kColorSysOnSurfaceSecondary));
+      canvas->DrawImageInt(simbolo, centro - 13, 72 - 13);
+    }
     canvas->DrawStringRectWithFlags(
         titulo_, FonteTitulo(18), Cor(this, ui::kColorSysOnSurface),
-        gfx::Rect(24, 118, width() - 48, 26), gfx::Canvas::TEXT_ALIGN_CENTER);
+        gfx::Rect(24, InicioDoTexto() - 34, width() - 48, 26),
+        gfx::Canvas::TEXT_ALIGN_CENTER);
     const int largura = std::min(width() - 64, 440);
     std::unique_ptr<gfx::RenderText> texto =
         Texto(texto_, Fonte(13), Cor(this, ui::kColorSysOnSurfaceSecondary),
-              gfx::Rect(centro - largura / 2, 152, largura, 80), 4, 19,
+              gfx::Rect(centro - largura / 2, InicioDoTexto(), largura, 80),
+              botao_ && Compacto() ? 3 : 4, 19,
               gfx::ELIDE_TAIL);
     texto->SetHorizontalAlignment(gfx::ALIGN_CENTER);
     texto->Draw(canvas);
   }
 
  private:
-  int AlturaDoTexto() const { return 152 + 4 * 19; }
+  bool Compacto() const { return height() < (botao_ ? 288 : 240); }
+  int InicioDoTexto() const { return Compacto() ? 38 : 152; }
 
   const raw_ref<const gfx::VectorIcon> icone_;
   const std::u16string titulo_;
@@ -700,6 +703,14 @@ class Ficha : public views::Button {
     if (escolhida_ != escolhida) {
       escolhida_ = escolhida;
       SchedulePaint();
+    }
+  }
+
+  void OnBoundsChanged(const gfx::Rect& anteriores) override {
+    views::Button::OnBoundsChanged(anteriores);
+    if (bolinha_) {
+      SetTooltipText(width() < GetPreferredSize().width() ? texto_
+                                                         : std::u16string());
     }
   }
 
@@ -1007,9 +1018,6 @@ class Painel : public views::View,
     campo_->SetBorder(views::CreateEmptyBorder(gfx::Insets()));
     campo_->SetBackgroundEnabled(false);
     campo_->SetFontList(Fonte(18));
-    campo_->SetPlaceholderText(anonima_
-                                   ? u"A Memória não funciona na janela anônima"
-                                   : u"O que você lembra de ter lido?");
     campo_->SetTextColorId(ui::kColorSysOnSurface);
     campo_->SetPlaceholderTextColorId(ui::kColorSysOnSurfaceSubtle);
     campo_->GetViewAccessibility().SetName(u"Buscar na Memória");
@@ -1110,8 +1118,7 @@ class Painel : public views::View,
         ativa->Focus();
       }
     }
-    const base::TimeDelta tempo =
-        gfx::Animation::RichAnimationDuration(base::Milliseconds(110));
+    const base::TimeDelta tempo = movimento::Duracao(base::Milliseconds(110));
     if (tempo.is_zero() || janela_fechando_) {
       Tirar();
       return;
@@ -1215,13 +1222,32 @@ class Painel : public views::View,
                      largura, altura);
   }
 
+  void AjustarAviso(int altura) {
+    if (lista_->children().size() == 1) {
+      if (auto* aviso = views::AsViewClass<Vazio>(lista_->children().front())) {
+        // A lista tem seis pixels de margem de cada lado na vertical.
+        aviso->SetPreferredSize(gfx::Size(0, std::clamp(altura - 12, 132, 300)));
+      }
+    }
+  }
+
   void Layout(PassKey) override {
     const gfx::Rect cartao = Cartao();
     int y = cartao.y();
     lupa_->SetBounds(cartao.x() + 22, y + (kCabecalho - 20) / 2, 20, 20);
-    // O estado ("12 páginas") e o "esc" ficam pintados à direita.
+    // Sem espaço para o estado da busca, mantenha o texto e o Esc.
+    const bool compacta = cartao.width() < kCabecalhoCompacto;
+    const char16_t* dica =
+        anonima_ ? (compacta ? u"Janela anônima"
+                             : u"A Memória não funciona na janela anônima")
+                 : (compacta ? u"Buscar na Memória"
+                             : u"O que você lembra de ter lido?");
+    if (campo_->GetPlaceholderText() != dica) {
+      campo_->SetPlaceholderText(dica);
+    }
     campo_->SetBounds(cartao.x() + 54, y + 10,
-                      cartao.width() - 54 - 150, kCabecalho - 20);
+                      cartao.width() - 54 - (compacta ? 64 : 150),
+                      kCabecalho - 20);
     y += kCabecalho;
 
     if (anonima_) {
@@ -1233,6 +1259,7 @@ class Painel : public views::View,
       for (Ficha* ficha : periodos_) {
         ficha->SetVisible(false);
       }
+      AjustarAviso(cartao.bottom() - y - 1);
       rolagem_->ClipHeightTo(0, cartao.bottom() - y - 1);
       rolagem_->SetBounds(cartao.x(), y + 1, cartao.width(),
                           cartao.bottom() - y - 1);
@@ -1245,13 +1272,22 @@ class Painel : public views::View,
       ficha->SetBounds(x, meio, largura, 26);
       x += largura + 6;
     }
-    if (so_este_) {
-      x += 10;
-      const int largura = so_este_->GetPreferredSize().width();
-      so_este_->SetBounds(x, meio, largura, 26);
-    }
     const gfx::Size configurar = configurar_->GetPreferredSize();
-    configurar_->SetBounds(cartao.right() - 12 - configurar.width(),
+    const int inicio_configurar = cartao.right() - 12 - configurar.width();
+    // Se não couberem ao lado dos períodos, o filtro do espaço e as
+    // configurações passam juntos para uma segunda linha.
+    const int espaco = so_este_ ? so_este_->GetPreferredSize().width() : 0;
+    if (x + (so_este_ ? 16 + espaco : 0) > inicio_configurar) {
+      y += 34;
+      x = cartao.x() + 18;
+    } else {
+      x += 10;
+    }
+    if (so_este_) {
+      const int largura = std::min(espaco, inicio_configurar - x - 6);
+      so_este_->SetBounds(x, y + (kFiltros - 26) / 2, largura, 26);
+    }
+    configurar_->SetBounds(inicio_configurar,
                            y + (kFiltros - configurar.height()) / 2,
                            configurar.width(), configurar.height());
     y += kFiltros;
@@ -1263,6 +1299,7 @@ class Painel : public views::View,
     const int largura_lista =
         cartao.width() - (com_detalhe ? kLarguraDoDetalhe : 0);
     // Sem o limite de altura a ScrollView não dimensiona a lista.
+    AjustarAviso(corpo - 1);
     rolagem_->ClipHeightTo(0, corpo - 1);
     rolagem_->SetBounds(cartao.x(), y + 1, largura_lista, corpo - 1);
     detalhe_->SetVisible(com_detalhe);
@@ -1308,7 +1345,7 @@ class Painel : public views::View,
         lupa_->x(), lupa_->y());
     const int x_esc = cabecalho.right() - 18 - 30;
     DesenharTecla(canvas, this, u"esc", x_esc, cabecalho.CenterPoint().y());
-    if (!estado_.empty()) {
+    if (!estado_.empty() && cartao.width() >= kCabecalhoCompacto) {
       const gfx::FontList fonte = Fonte(12);
       const int largura = gfx::GetStringWidth(estado_, fonte);
       canvas->DrawStringRectWithFlags(
@@ -1324,7 +1361,7 @@ class Painel : public views::View,
                                 1),
                      fio);
     if (!anonima_) {
-      canvas->DrawRect(gfx::RectF(cartao.x(), cabecalho.bottom() + kFiltros,
+      canvas->DrawRect(gfx::RectF(cartao.x(), rolagem_->y() - 1,
                                   cartao.width(), 1),
                        fio);
     }
@@ -1512,6 +1549,9 @@ class Painel : public views::View,
 
  private:
   void Aparecer() {
+    if (!movimento::Permitido()) {
+      return;
+    }
     // Cresce um pouco a partir do centro do cartão, aparecendo.
     const gfx::Point centro = Cartao().CenterPoint();
     gfx::Transform inicio;
@@ -1522,8 +1562,7 @@ class Painel : public views::View,
     layer()->SetOpacity(0.0f);
     views::AnimationBuilder()
         .Once()
-        .SetDuration(
-            gfx::Animation::RichAnimationDuration(base::Milliseconds(170)))
+        .SetDuration(base::Milliseconds(170))
         .SetOpacity(layer(), 1.0f, gfx::Tween::EASE_OUT)
         .SetTransform(layer(), gfx::Transform(), gfx::Tween::FAST_OUT_SLOW_IN);
   }
@@ -2021,9 +2060,17 @@ void AbrirResultado(BrowserWindowInterface* browser,
   if (!container.empty() && !containers::Get(perfil, container)) {
     container.clear();
   }
-  containers::AbrirEmContainer(
-      modelo, url, container, modelo->active_index(),
-      /*ativar=*/onde != WindowOpenDisposition::kNewBackgroundTab);
+  const bool ativar = onde != WindowOpenDisposition::kNewBackgroundTab;
+  // É um link do painel. AUTO_TOPLEVEL apagaria o vínculo com a aba de
+  // origem quando a navegação terminasse, e fechar voltaria à aba vizinha.
+  const int nova = containers::AbrirEmContainer(
+      modelo, url, container, modelo->active_index(), ativar,
+      ui::PAGE_TRANSITION_LINK);
+  // A aba é inserida antes de navegar. Com Ctrl+Enter, continue digitando
+  // no painel em vez de transferir o foco para a aba em segundo plano.
+  if (ativar && modelo->active_index() == nova) {
+    modelo->GetWebContentsAt(nova)->Focus();
+  }
 }
 
 }  // namespace navegador::memoria

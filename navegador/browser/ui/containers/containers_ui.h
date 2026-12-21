@@ -13,6 +13,7 @@
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/models/image_model.h"
+#include "ui/base/page_transition_types.h"
 
 class BrowserWindowInterface;
 class GURL;
@@ -60,12 +61,15 @@ void PintarIndicador(gfx::Canvas* canvas,
                      const tabs::TabInterface* tab);
 
 // Abre `url` numa aba nova no container `id` (vazio = sem container) logo
-// depois de `index`. Devolve onde ela entrou.
-int AbrirEmContainer(TabStripModel* tab_strip,
-                     const GURL& url,
-                     std::string_view id,
-                     int index,
-                     bool ativar);
+// depois de `index`. Uma transição de link preserva a relação com a aba
+// de origem. Devolve onde ela entrou.
+int AbrirEmContainer(
+    TabStripModel* tab_strip,
+    const GURL& url,
+    std::string_view id,
+    int index,
+    bool ativar,
+    ui::PageTransition transicao = ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
 
 // Troca a aba `index` por uma no container `id` (vazio = sem container), no
 // mesmo endereço e no mesmo lugar (ativa e fixada continuam), e fecha a

@@ -13,11 +13,15 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/one_shot_event.h"
 #include "base/path_service.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/profiles/profile.h"
@@ -29,6 +33,8 @@
 #include "components/subresource_filter/content/browser/ruleset_service.h"
 #include "components/subresource_filter/core/browser/ruleset_version.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -43,6 +49,11 @@
 namespace navegador::bloqueador {
 
 namespace {
+
+bool Filtrar(Profile* perfil, const GURL& url) {
+  return HostContentSettingsMapFactory::GetForProfile(perfil)->GetContentSetting(
+             url, url, ContentSettingsType::ADS) != CONTENT_SETTING_ALLOW;
+}
 
 // --- Regras de esconder elementos (cosmetico.txt) ----------------------------
 
@@ -437,9 +448,7 @@ class Escondedor : public content::WebContentsObserver,
     std::string css;
     std::string js;
     // Liberado no site (ou desligado no perfil): "Anúncios" permitidos.
-    if (Regras() &&
-        HostContentSettingsMapFactory::GetForProfile(perfil)->GetContentSetting(
-            url, url, ContentSettingsType::ADS) != CONTENT_SETTING_ALLOW) {
+    if (Regras() && Filtrar(perfil, url)) {
       CssDoSite(*Regras(), url.host(), css_comum, css);
       if (Avisos() &&
           perfil->GetPrefs()->GetBoolean(espacos::kAvisosDeCookiesPref)) {
@@ -472,70 +481,134 @@ WEB_CONTENTS_USER_DATA_KEY_IMPL(Escondedor);
 
 // --- Carregar ----------------------------------------------------------------
 
-struct Pasta {
-  std::optional<subresource_filter::UnindexedRulesetInfo> rede;
-  std::unique_ptr<Cosmetico> cosmetico;
-  std::unique_ptr<Cosmetico> avisos;
+const base::OneShotEvent* PrimeiroIndicePendente() {
+  auto* servico = g_browser_process->subresource_filter_ruleset_service();
+  return servico ? servico->pending_first_index() : nullptr;
+}
+
+// A requisição da página corre em paralelo à indexação. Só a entrega da
+// resposta pode precisar esperar para que os scripts já usem o filtro.
+class PrimeiroIndice : public content::NavigationThrottle {
+ public:
+  explicit PrimeiroIndice(content::NavigationThrottleRegistry& registry)
+      : NavigationThrottle(registry) {}
+
+  ThrottleCheckResult WillProcessResponse() override {
+    const auto* pendente = PrimeiroIndicePendente();
+    const GURL& url = navigation_handle()->GetURL();
+    if (!pendente || !url.SchemeIsHTTPOrHTTPS() ||
+        navigation_handle()->IsDownload()) {
+      return PROCEED;
+    }
+    Profile* perfil = Profile::FromBrowserContext(
+        navigation_handle()->GetWebContents()->GetBrowserContext());
+    if (!Filtrar(perfil, url)) {
+      return PROCEED;
+    }
+    // Um disco lento não deve travar a primeira aba. Ao cancelar a navegação,
+    // o timer e o callback se desfazem junto com ela.
+    limite_.Start(FROM_HERE, base::Milliseconds(350), this,
+                  &PrimeiroIndice::Liberar);
+    pendente->Post(FROM_HERE, base::BindOnce(&PrimeiroIndice::Liberar,
+                                              fracos_.GetWeakPtr()));
+    return DEFER;
+  }
+
+  const char* GetNameForLogging() override { return "NortePrimeiroIndice"; }
+
+ private:
+  void Liberar() {
+    limite_.Stop();
+    fracos_.InvalidateWeakPtrs();
+    Resume();
+  }
+
+  base::OneShotTimer limite_;
+  base::WeakPtrFactory<PrimeiroIndice> fracos_{this};
 };
 
-// Pasta das regras, ao lado do módulo: o pacote do Linux instala em
-// /usr/lib/norte/bloqueador, o instalador do Windows na pasta da versão
-// (ao lado do chrome.dll); numa compilação de desenvolvimento, um link pra
-// pacote/bloqueador no out/.
-Pasta LerPasta() {
-  Pasta lida;
-  base::FilePath exe;
-  if (!base::PathService::Get(base::DIR_MODULE, &exe)) {
-    return lida;
-  }
-  const base::FilePath pasta = exe.AppendASCII("bloqueador");
-  std::string cosmetico;
-  if (base::ReadFileToString(pasta.AppendASCII("cosmetico.txt"), &cosmetico)) {
-    lida.cosmetico = LerCosmetico(cosmetico, /*avisos=*/false);
-    lida.avisos = LerCosmetico(cosmetico, /*avisos=*/true);
-  }
+// Pasta das regras ao lado do executável, ou do chrome.dll no Windows.
+// Na compilação de desenvolvimento, um link para pacote/bloqueador.
+std::optional<subresource_filter::UnindexedRulesetInfo> LerRede(
+    const base::FilePath& pasta) {
   std::string versao;
   if (!base::ReadFileToString(pasta.AppendASCII("VERSAO"), &versao)) {
-    return lida;
+    return std::nullopt;
   }
   versao = std::string(base::TrimWhitespaceASCII(versao, base::TRIM_ALL));
   const base::FilePath regras = pasta.AppendASCII("Filtering Rules");
   if (versao.empty() || !base::PathExists(regras)) {
-    return lida;
+    return std::nullopt;
   }
   subresource_filter::UnindexedRulesetInfo info;
   info.content_version = versao;
   info.ruleset_path = regras;
   info.license_path = pasta.AppendASCII("LICENSE");
-  lida.rede = info;
-  return lida;
+  return info;
 }
 
-void Publicar(Pasta lida) {
-  Regras() = std::move(lida.cosmetico);
-  Avisos() = std::move(lida.avisos);
+void PublicarRede(
+    std::optional<subresource_filter::UnindexedRulesetInfo> rede) {
+  if (subresource_filter::RulesetService* servico =
+          g_browser_process->subresource_filter_ruleset_service()) {
+    if (rede) {
+      servico->IndexAndStoreAndPublishRulesetIfNeeded(*rede);
+    } else {
+      servico->FinishFirstIndex();
+    }
+  }
+}
+
+struct Listas {
+  std::unique_ptr<Cosmetico> cosmetico;
+  std::unique_ptr<Cosmetico> avisos;
+};
+
+Listas LerListas(const base::FilePath& pasta) {
+  std::string texto;
+  if (!base::ReadFileToString(pasta.AppendASCII("cosmetico.txt"), &texto)) {
+    return {};
+  }
+  return {LerCosmetico(texto, /*avisos=*/false),
+          LerCosmetico(texto, /*avisos=*/true)};
+}
+
+void PublicarListas(Listas listas) {
+  Regras() = std::move(listas.cosmetico);
+  Avisos() = std::move(listas.avisos);
   if (Regras()) {
     for (Escondedor* escondedor : Escondedor::Todos()) {
       escondedor->RegrasCarregadas();
     }
-  }
-  if (!lida.rede) {
-    return;
-  }
-  // O próprio serviço só indexa depois da partida, em segundo plano, e só
-  // quando a versão muda; até lá vale a última indexada.
-  if (subresource_filter::RulesetService* servico =
-          g_browser_process->subresource_filter_ruleset_service()) {
-    servico->IndexAndStoreAndPublishRulesetIfNeeded(*lida.rede);
   }
 }
 
 }  // namespace
 
 void CarregarListas() {
+  base::FilePath exe;
+  if (!base::PathService::Get(base::DIR_MODULE, &exe)) {
+    PublicarRede(std::nullopt);
+    return;
+  }
+  const base::FilePath pasta = exe.AppendASCII("bloqueador");
+  // No primeiro uso, a rede pode começar a indexar sem esperar pela
+  // leitura de todos os seletores e avisos de cookies.
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce(&LerPasta), base::BindOnce(&Publicar));
+      base::BindOnce(&LerRede, pasta), base::BindOnce(&PublicarRede));
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&LerListas, pasta), base::BindOnce(&PublicarListas));
+}
+
+bool AguardarPrimeiroIndice(content::NavigationThrottleRegistry& registry) {
+  if (!registry.GetNavigationHandle().GetURL().SchemeIsHTTPOrHTTPS() ||
+      !PrimeiroIndicePendente()) {
+    return false;
+  }
+  registry.AddThrottle(std::make_unique<PrimeiroIndice>(registry));
+  return true;
 }
 
 void AcompanharAba(content::WebContents* contents) {

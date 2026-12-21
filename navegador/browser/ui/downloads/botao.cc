@@ -20,6 +20,7 @@
 #include "chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.h"
 #include "navegador/browser/ui/downloads/cometa.h"
 #include "navegador/browser/ui/downloads/ponte.h"
+#include "navegador/browser/ui/movimento.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -206,9 +207,10 @@ class BotaoDeDownloads : public views::Button {
     }
   }
 
-  // Download de tamanho desconhecido: o anel gira em vez de encher.
+  // Com movimento reduzido, o arco de tamanho desconhecido fica parado.
   bool Girando() const {
-    return progresso_.quantos > 0 && !progresso_.tamanho_conhecido;
+    return progresso_.quantos > 0 && !progresso_.tamanho_conhecido &&
+           movimento::Permitido();
   }
 
   void Girar() {

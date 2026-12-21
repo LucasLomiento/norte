@@ -41,9 +41,24 @@ inline constexpr char kSemContainer[] = "*nenhum*";
 inline constexpr char kCor[] = "#D97757";
 
 bool EDoClaude(std::string_view extension_id);
-// O grupo de abas que a extensão cria (e o espaço temporário dele) se chama
-// "Claude".
+// O grupo de abas que a extensão cria nasce "Claude" e logo vira o nome da
+// sessão (o do Claude Code), com o andamento colado na frente: "⌛nome"
+// rodando, "🔔nome" esperando permissão, "✅nome" parado. O espaço do Claude
+// se chama "Claude".
 bool NomeDoClaude(std::string_view nome);
+// O título sem o andamento da frente (⌛ 🔔 ✅).
+std::string_view SemStatus(std::string_view titulo);
+// O título começa com o andamento (só a extensão do Claude põe).
+bool ComStatus(std::string_view titulo);
+
+// tabs_api.cc (chrome.tabs.group): a extensão do Claude criou este grupo
+// (TabGroupId::ToString()). É assim que o Norte sabe que o grupo é dela,
+// sem esperar o nome, que muda logo depois pro da sessão e com outra cor.
+// Vale enquanto o navegador está aberto: o grupo reaberto (Ctrl+Shift+T,
+// janela fechada) volta com o mesmo id. Depois de reiniciar, a sessão dá ids
+// novos e o grupo reencontra o espaço pelo título (Espaco::titulo_do_grupo).
+void MarcarGrupo(std::string_view grupo);
+bool GrupoDoClaude(std::string_view grupo);
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 

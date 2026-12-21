@@ -470,6 +470,74 @@ index dc31f82b9b..b0ddab8bc7 100644
    }
  
    if (info.type == ContentSettingsType::GEOLOCATION) {
+diff --git i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc
+index 8395752843..6fb9a84d72 100644
+--- i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc
++++ w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc
+@@ -577,7 +577,8 @@ void ContentSubresourceFilterThrottleManager::OnChildFrameNavigationEvaluated(
+ 
+ void ContentSubresourceFilterThrottleManager::
+     MaybeCreateAndAddNavigationThrottles(
+-        content::NavigationThrottleRegistry& registry) {
++        content::NavigationThrottleRegistry& registry,
++        bool pending_first_index) {
+   content::NavigationHandle& navigation_handle = registry.GetNavigationHandle();
+   CHECK(!navigation_handle.IsSameDocument());
+   CHECK(!ShouldInheritActivation(navigation_handle.GetURL()));
+@@ -595,7 +596,8 @@ void ContentSubresourceFilterThrottleManager::
+   CHECK(!ongoing_activation_throttles_.contains(
+       navigation_handle.GetNavigationId()));
+   if (auto activation_throttle =
+-          MaybeCreateActivationStateComputingThrottle(registry)) {
++          MaybeCreateActivationStateComputingThrottle(registry,
++                                                       pending_first_index)) {
+     ongoing_activation_throttles_[navigation_handle.GetNavigationId()] =
+         activation_throttle.get();
+     registry.AddThrottle(std::move(activation_throttle));
+@@ -669,13 +671,17 @@ void ContentSubresourceFilterThrottleManager::
+ std::unique_ptr<ActivationStateComputingNavigationThrottle>
+ ContentSubresourceFilterThrottleManager::
+     MaybeCreateActivationStateComputingThrottle(
+-        content::NavigationThrottleRegistry& registry) {
++        content::NavigationThrottleRegistry& registry,
++        bool pending_first_index) {
+   // Subresource filter roots: create unconditionally.
+   content::NavigationHandle& navigation_handle = registry.GetNavigationHandle();
+   if (IsInSubresourceFilterRoot(&navigation_handle)) {
+     auto throttle = ActivationStateComputingNavigationThrottle::CreateForRoot(
+         registry, kSafeBrowsingRulesetConfig.uma_tag);
+-    if (base::FeatureList::IsEnabled(kAdTagging)) {
++    // navegador: a antecipação em WillStartRequest guardaria uma referência
++    // vazia para a página inteira. Só na primeira indexação, deixe a
++    // ativação normal obter as regras em WillProcessResponse.
++    if (!pending_first_index && base::FeatureList::IsEnabled(kAdTagging)) {
+       mojom::ActivationState ad_tagging_state;
+       ad_tagging_state.activation_level = mojom::ActivationLevel::kDryRun;
+       throttle->NotifyPageActivationWithRuleset(EnsureRulesetHandle(),
+diff --git i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h
+index 2852732513..e5f051bc6a 100644
+--- i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h
++++ w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h
+@@ -178,7 +178,8 @@ class ContentSubresourceFilterThrottleManager
+   //
+   // Note that there is currently no constraints on the ordering of throttles.
+   void MaybeCreateAndAddNavigationThrottles(
+-      content::NavigationThrottleRegistry& registry);
++      content::NavigationThrottleRegistry& registry,
++      bool pending_first_index = false);
+ 
+   PageLoadStatistics* page_load_statistics() const { return statistics_.get(); }
+ 
+@@ -270,7 +271,8 @@ class ContentSubresourceFilterThrottleManager
+       content::NavigationThrottleRegistry& registry);
+   std::unique_ptr<ActivationStateComputingNavigationThrottle>
+   MaybeCreateActivationStateComputingThrottle(
+-      content::NavigationThrottleRegistry& registry);
++      content::NavigationThrottleRegistry& registry,
++      bool pending_first_index);
+ 
+   // Will return nullptr if the parent frame of this navigation is not
+   // activated (and therefore has no subresource filter).
 diff --git i/components/subresource_filter/content/browser/profile_interaction_manager.cc w/components/subresource_filter/content/browser/profile_interaction_manager.cc
 index 63e1b6c386..72a0c22fa0 100644
 --- i/components/subresource_filter/content/browser/profile_interaction_manager.cc
@@ -504,6 +572,125 @@ index 63e1b6c386..72a0c22fa0 100644
  #if BUILDFLAG(IS_ANDROID)
      if (messages::MessageDispatcherBridge::Get()
              ->IsMessagesEnabledForEmbedder()) {
+diff --git i/components/subresource_filter/content/browser/ruleset_service.cc w/components/subresource_filter/content/browser/ruleset_service.cc
+index 0e6ecd18ab..6e3e543ff7 100644
+--- i/components/subresource_filter/content/browser/ruleset_service.cc
++++ w/components/subresource_filter/content/browser/ruleset_service.cc
+@@ -18,6 +18,7 @@
+ #include "base/location.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/numerics/safe_conversions.h"
++#include "base/one_shot_event.h"
+ #include "base/rand_util.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+@@ -33,6 +34,7 @@
+ #include "components/subresource_filter/core/browser/subresource_filter_constants.h"
+ #include "components/subresource_filter/core/browser/subresource_filter_features.h"
+ #include "components/subresource_filter/core/common/common_features.h"
++#include "components/subresource_filter/core/common/constants.h"
+ #include "components/subresource_filter/core/common/copying_file_stream.h"
+ #include "components/subresource_filter/core/common/indexed_ruleset.h"
+ #include "components/subresource_filter/core/common/ruleset_config.h"
+@@ -207,10 +209,23 @@ std::unique_ptr<RulesetService> RulesetService::Create(
+       user_data_dir.Append(config.top_level_directory)
+           .Append(kIndexedRulesetBaseDirectoryName);
+ 
+-  return std::make_unique<RulesetService>(
++  auto service = std::make_unique<RulesetService>(
+       config, local_state, std::move(background_task_runner),
+       indexed_ruleset_base_dir, std::move(blocking_task_runner),
+       publisher_factory);
++  // navegador: as regras já vêm no pacote. Sem índice anterior, a primeira
++  // navegação pode chegar até antes da leitura de VERSAO. Prepare o serviço
++  // sem esperar pela ociosidade do Chromium e mantenha a E/S fora da UI.
++  if (config.filter_tag == kSafeBrowsingRulesetConfig.filter_tag &&
++      !service->GetMostRecentlyIndexedVersion().IsValid()) {
++    service->pending_first_index_ = std::make_unique<base::OneShotEvent>();
++    service->background_task_runner_ =
++        base::ThreadPool::CreateSequencedTaskRunner(
++            {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++             base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN});
++    service->FinishInitialization();
++  }
++  return service;
+ }
+ 
+ RulesetService::RulesetService(
+@@ -456,6 +471,9 @@ RulesetService::IndexAndWriteRulesetResult RulesetService::WriteRuleset(
+ }
+ 
+ void RulesetService::FinishInitialization() {
++  if (is_initialized_) {
++    return;
++  }
+   is_initialized_ = true;
+ 
+   IndexedRulesetVersion most_recently_indexed_version(config_.filter_tag);
+@@ -490,6 +508,7 @@ void RulesetService::OnWrittenRuleset(WriteRulesetCallback result_callback,
+                                       const IndexedRulesetVersion& version) {
+   CHECK(!result_callback.is_null());
+   if (!version.IsValid()) {
++    FinishFirstIndex();
+     return;
+   }
+   version.SaveToPrefs(local_state_);
+@@ -510,6 +529,9 @@ void RulesetService::OpenAndPublishRuleset(
+ }
+ 
+ void RulesetService::OnRulesetSet(RulesetFilePtr file) {
++  // As tarefas do evento rodam na próxima volta da sequência, depois da
++  // publicação (ou da invalidação das preferências, em caso de erro).
++  FinishFirstIndex();
+   // The file has just been successfully written, so a failure here is unlikely
+   // unless |indexed_ruleset_base_dir_| has been tampered with or there are disk
+   // errors. Still, restore the invariant that a valid version in preferences
+@@ -522,4 +544,10 @@ void RulesetService::OnRulesetSet(RulesetFilePtr file) {
+   publisher_->PublishNewRulesetVersion(std::move(file));
+ }
+ 
++void RulesetService::FinishFirstIndex() {
++  if (auto pending = std::move(pending_first_index_)) {
++    pending->Signal();
++  }
++}
++
+ }  // namespace subresource_filter
+diff --git i/components/subresource_filter/content/browser/ruleset_service.h w/components/subresource_filter/content/browser/ruleset_service.h
+index 6d4fc7fb03..27d081d3cb 100644
+--- i/components/subresource_filter/content/browser/ruleset_service.h
++++ w/components/subresource_filter/content/browser/ruleset_service.h
+@@ -51,6 +51,7 @@
+ #include "components/subresource_filter/core/common/ruleset_config.h"
+ 
+ namespace base {
++class OneShotEvent;
+ class SequencedTaskRunner;
+ }  // namespace base
+ 
+@@ -189,6 +190,14 @@ class RulesetService {
+   // Get the ruleset version associated with the current local_state_.
+   IndexedRulesetVersion GetMostRecentlyIndexedVersion() const;
+ 
++  // navegador: existe só enquanto é preparado o primeiro índice. O sinal
++  // libera quem espera mesmo em caso de erro de leitura ou gravação.
++  const base::OneShotEvent* pending_first_index() const {
++    return pending_first_index_.get();
++  }
++  // Se o pacote não tiver listas, o carregador também encerra a espera.
++  void FinishFirstIndex();
++
+   VerifiedRulesetDealer::Handle* GetRulesetDealer() {
+     return publisher_->GetRulesetDealer();
+   }
+@@ -274,6 +283,7 @@ class RulesetService {
+   scoped_refptr<base::SequencedTaskRunner> background_task_runner_;
+ 
+   std::unique_ptr<RulesetPublisher> publisher_;
++  std::unique_ptr<base::OneShotEvent> pending_first_index_;
+ 
+   UnindexedRulesetInfo queued_unindexed_ruleset_info_;
+   bool is_initialized_;
 diff --git i/third_party/blink/public/web/web_document.h w/third_party/blink/public/web/web_document.h
 index 8358cd0127..3f9b409bf9 100644
 --- i/third_party/blink/public/web/web_document.h

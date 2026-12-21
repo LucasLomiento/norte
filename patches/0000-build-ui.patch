@@ -11,7 +11,7 @@ index 06bfcf5a90..42b7fa37ac 100644
      "//chrome/browser:shell_integration",
      "//chrome/browser/diagnostics",
 diff --git i/chrome/browser/ui/BUILD.gn w/chrome/browser/ui/BUILD.gn
-index a992579763..3eadd4b96d 100644
+index a992579763..18d7732797 100644
 --- i/chrome/browser/ui/BUILD.gn
 +++ w/chrome/browser/ui/BUILD.gn
 @@ -238,6 +238,8 @@ if (!is_android) {
@@ -42,6 +42,14 @@ index a992579763..3eadd4b96d 100644
    ]
  
    public_deps = [ "//ui/gfx/geometry" ]
+@@ -1633,6 +1640,7 @@ if (!is_android) {
+     sources = [ "browser_tab_strip_model_delegate.cc" ]
+     public_deps = [ ":browser_tab_strip" ]
+     deps = [
++      "//navegador/browser/containers",  # navegador (última aba do espaço)
+       ":browser_commands",
+       ":browser_init_state",
+       ":browser_live_tab_context",
 diff --git i/chrome/installer/mini_installer/chrome.release w/chrome/installer/mini_installer/chrome.release
 index 33e8546206..b649df23b6 100644
 --- i/chrome/installer/mini_installer/chrome.release

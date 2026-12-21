@@ -54,6 +54,8 @@ Os patches são gerados, não editados à mão: mude a árvore do Chromium e rod
 - **Compilar:** `tools/compilar.sh` compila o `out/dev` em prioridade baixa.
 - **Na sua sessão:** `tools/testar.sh abrir` abre o Norte compilado com um perfil de teste. Esse script usa o `hyprctl`, então só funciona no Hyprland.
 - **Sem tocar na sua sessão:** `tools/xt.py` move o mouse e digita num servidor X virtual (Xvfb).
+- Para testar **animações e interação**, rode `python3 tools/testar_movimento.py`. O teste abre `out/release/chrome` no Xvfb com perfis temporários e um servidor HTTP restrito à máquina. Cobre movimento reduzido, interrupções, foco depois da prévia e controles em janela pequena. Para outra compilação, passe o caminho do binário como argumento. Use `--wayland` para conferir as bordas e mudanças de escala com o Sway dentro do Xvfb.
+- Para testar o **bloqueador**, rode `python3 tools/testar_bloqueador.py` com as listas de `pacote/bloqueador` ao lado do binário. Ele confere a primeira página, o perfil reaberto e o filtro desligado, em modo headless.
 - **Site:** `node site/build.mjs` gera a página em `site/dist`.
 
 Diga no PR onde você testou. Muita coisa muda entre X11, KDE, Hyprland e NVIDIA, e ninguém consegue testar tudo sozinho. Se mudou como algo funciona, atualize o `docs/ARQUITETURA.md`.

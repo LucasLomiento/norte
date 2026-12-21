@@ -1,16 +1,17 @@
 diff --git i/chrome/browser/chrome_content_browser_client_navigation_throttles.cc w/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index 1dc3fdf54f..6ca9666ff5 100644
+index 1dc3fdf54f..ce61380b70 100644
 --- i/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ w/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-@@ -81,6 +81,7 @@
+@@ -81,6 +81,8 @@
  #include "content/public/common/content_switches.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension_features.h"
++#include "navegador/browser/ui/bloqueador.h"
 +#include "navegador/browser/ui/seguidora.h"
  #include "pdf/buildflags.h"
  #include "services/network/public/mojom/referrer_policy.mojom.h"
  #include "third_party/blink/public/common/features.h"
-@@ -300,6 +301,9 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -300,6 +302,9 @@ void CreateAndAddChromeThrottlesForNavigation(
      // NavigationThrottleRegistry::AddThrottle().
      page_load_metrics::MetricsNavigationThrottle::CreateAndAdd(registry);
  
@@ -20,6 +21,19 @@ index 1dc3fdf54f..6ca9666ff5 100644
      // Appends the X-Geo header to the navigation request if needed.
      if (auto throttle =
              GeolocationNavigationThrottle::MaybeCreateThrottleFor(registry)) {
+@@ -408,7 +413,11 @@ void CreateAndAddChromeThrottlesForNavigation(
+   if (auto* throttle_manager =
+           subresource_filter::ContentSubresourceFilterThrottleManager::
+               FromNavigationHandle(handle)) {
+-    throttle_manager->MaybeCreateAndAddNavigationThrottles(registry);
++    const bool pending_first_index =
++        handle.IsInMainFrame() &&
++        navegador::bloqueador::AguardarPrimeiroIndice(registry);
++    throttle_manager->MaybeCreateAndAddNavigationThrottles(
++        registry, pending_first_index);
+   }
+ 
+   LookalikeUrlNavigationThrottle::MaybeCreateAndAdd(registry);
 diff --git i/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts w/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 index b2aaf8dca5..2c62509534 100644
 --- i/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts

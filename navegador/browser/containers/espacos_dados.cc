@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <utility>
 
 #include "base/environment.h"
@@ -39,6 +40,7 @@ constexpr char kCor[] = "cor";
 constexpr char kContainer[] = "container";
 constexpr char kTemporario[] = "temporario";
 constexpr char kSites[] = "sites";
+constexpr char kTituloDoGrupo[] = "titulo_do_grupo";
 
 // Rodízio das cores dos espaços novos (nomes da paleta dos containers).
 constexpr const char* kCores[] = {"azul",    "roxo",    "verde", "laranja",
@@ -57,6 +59,9 @@ base::DictValue ParaDict(const Espaco& espaco) {
   if (!espaco.sites.empty()) {
     dict.Set(kSites, espaco.sites);
   }
+  if (espaco.temporario && !espaco.titulo_do_grupo.empty()) {
+    dict.Set(kTituloDoGrupo, espaco.titulo_do_grupo);
+  }
   return dict;
 }
 
@@ -74,13 +79,19 @@ std::optional<Espaco> DeValor(const base::Value& valor) {
   const std::string* cor = dict->FindString(kCor);
   const std::string* container = dict->FindString(kContainer);
   const std::string* sites = dict->FindString(kSites);
+  const std::string* titulo_do_grupo = dict->FindString(kTituloDoGrupo);
   return Espaco{*id,
                 *nome,
                 icone ? *icone : "",
                 cor ? *cor : "azul",
                 container ? *container : "",
                 dict->FindBool(kTemporario).value_or(false),
-                sites ? *sites : ""};
+                sites ? *sites : "",
+                // Temporário gravado antes da -73: o Norte punha o nome do
+                // espaço no grupo, então é esse o título que volta.
+                titulo_do_grupo ? *titulo_do_grupo
+                : dict->FindBool(kTemporario).value_or(false) ? *nome
+                                                              : ""};
 }
 
 // "https://www.GitHub.com/x" -> "github.com".
@@ -113,6 +124,18 @@ std::string NovoId() {
   return "e" + base::HexEncodeLower(bytes);
 }
 
+// O primeiro espaço da pessoa na ordem da faixa (os temporários, como o do
+// Claude, não viram o ativo). Sempre há um: PodeRemover garante.
+std::string PrimeiroDaPessoa(Profile* profile) {
+  const std::vector<Espaco> todos = Todos(profile);
+  for (const Espaco& espaco : todos) {
+    if (!espaco.temporario) {
+      return espaco.id;
+    }
+  }
+  return todos.front().id;
+}
+
 }  // namespace
 
 bool JanelasPeloMouse() {
@@ -140,6 +163,7 @@ bool BotoesPorPadrao() {
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterListPref(kListaPref, ListaPadrao());
   registry->RegisterDictionaryPref(kGruposPref);
+  registry->RegisterListPref(kTemporariosFechadosPref);
   registry->RegisterStringPref(kAtivoPref, "pessoal");
   registry->RegisterDictionaryPref(kAtalhosPref);
   registry->RegisterBooleanPref(kQuadroDeFavoritosPref, true);
@@ -203,11 +227,17 @@ Espaco Criar(Profile* profile,
                 std::string(icone), std::string(cor),
                 std::string(container), temporario};
   // A lista padrão só existe em memória: grava ela antes de acrescentar.
+  // O da pessoa entra antes dos temporários (o do Claude): eles ficam no
+  // fim, e a posição de cada espaço da pessoa (bolinhas, Ctrl+Alt+N) é a
+  // mesma em toda janela.
+  std::vector<Espaco> todos = Todos(profile);
+  auto onde = temporario ? todos.end()
+                         : std::ranges::find_if(todos, &Espaco::temporario);
+  todos.insert(onde, espaco);
   base::ListValue lista;
-  for (const Espaco& existente : Todos(profile)) {
+  for (const Espaco& existente : todos) {
     lista.Append(ParaDict(existente));
   }
-  lista.Append(ParaDict(espaco));
   Prefs(profile)->SetList(kListaPref, std::move(lista));
   return espaco;
 }
@@ -261,8 +291,47 @@ void Remover(Profile* profile, std::string_view id) {
     grupos->Remove(grupo);
   }
   if (Ativo(profile) == id) {
-    DefinirAtivo(profile, Todos(profile).front().id);
+    DefinirAtivo(profile, PrimeiroDaPessoa(profile));
   }
+}
+
+void LembrarTemporarioFechado(Profile* profile, const std::string& titulo) {
+  if (titulo.empty()) {
+    return;
+  }
+  ScopedListPrefUpdate fechados(Prefs(profile), kTemporariosFechadosPref);
+  fechados->EraseValue(base::Value(titulo));
+  fechados->Append(titulo);
+  constexpr size_t kMaximo = 10;
+  while (fechados->size() > kMaximo) {
+    fechados->erase(fechados->begin());
+  }
+}
+
+bool EsquecerTemporarioFechado(Profile* profile, const std::string& titulo) {
+  if (titulo.empty() ||
+      !std::ranges::contains(Prefs(profile)->GetList(kTemporariosFechadosPref),
+                             base::Value(titulo))) {
+    return false;
+  }
+  ScopedListPrefUpdate fechados(Prefs(profile), kTemporariosFechadosPref);
+  fechados->EraseValue(base::Value(titulo));
+  return true;
+}
+
+std::vector<Espaco> DaJanela(Profile* profile,
+                             const std::vector<std::string>& grupos) {
+  std::set<std::string> com_grupo;
+  for (const std::string& grupo : grupos) {
+    if (std::optional<std::string> espaco = EspacoDoGrupo(profile, grupo)) {
+      com_grupo.insert(*espaco);
+    }
+  }
+  std::vector<Espaco> todos = Todos(profile);
+  std::erase_if(todos, [&com_grupo](const Espaco& espaco) {
+    return espaco.temporario && !com_grupo.contains(espaco.id);
+  });
+  return todos;
 }
 
 void Mover(Profile* profile, std::string_view id, size_t posicao) {
@@ -275,6 +344,9 @@ void Mover(Profile* profile, std::string_view id, size_t posicao) {
   todos.erase(it);
   posicao = std::min(posicao, todos.size());
   todos.insert(todos.begin() + posicao, std::move(espaco));
+  // Os temporários ficam no fim (ver o Criar).
+  std::ranges::stable_partition(
+      todos, [](const Espaco& existente) { return !existente.temporario; });
   base::ListValue lista;
   for (const Espaco& existente : todos) {
     lista.Append(ParaDict(existente));
@@ -291,6 +363,10 @@ std::optional<std::string> EspacoDoSite(Profile* profile, const GURL& url) {
     host.erase(0, 4);
   }
   for (const Espaco& espaco : Todos(profile)) {
+    // O temporário (o do Claude) é de uma janela só e some sozinho.
+    if (espaco.temporario) {
+      continue;
+    }
     for (std::string_view site :
          base::SplitStringPiece(espaco.sites, ", \n", base::TRIM_WHITESPACE,
                                 base::SPLIT_WANT_NONEMPTY)) {
@@ -305,7 +381,10 @@ std::optional<std::string> EspacoDoSite(Profile* profile, const GURL& url) {
 }
 
 std::string ProximaCor(Profile* profile) {
-  return kCores[Todos(profile).size() % std::size(kCores)];
+  // Os temporários (o do Claude, laranja) não contam no rodízio.
+  const size_t da_pessoa = std::ranges::count(Todos(profile), false,
+                                              &Espaco::temporario);
+  return kCores[da_pessoa % std::size(kCores)];
 }
 
 std::optional<std::string> EspacoDoGrupo(Profile* profile,
@@ -360,7 +439,7 @@ std::string Ativo(Profile* profile) {
   if (Get(profile, id)) {
     return id;
   }
-  return Todos(profile).front().id;
+  return PrimeiroDaPessoa(profile);
 }
 
 void DefinirAtivo(Profile* profile, std::string_view espaco) {

@@ -30,6 +30,9 @@ std::optional<std::string> EspacoPedido(Profile* perfil,
     return std::nullopt;
   }
   for (const espacos::Espaco& espaco : espacos::Todos(perfil)) {
+    if (espaco.temporario) {
+      continue;  // O do Claude: de uma janela só, some sozinho.
+    }
     if (espaco.id == pedido ||
         base::EqualsCaseInsensitiveASCII(espaco.nome, pedido)) {
       return espaco.id;

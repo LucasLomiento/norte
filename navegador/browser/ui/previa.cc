@@ -44,6 +44,7 @@
 #include "navegador/browser/containers/espacos_dados.h"
 #include "navegador/browser/ui/containers/espaco.h"
 #include "navegador/browser/divisao/divisao.h"
+#include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
@@ -71,7 +72,7 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/display/screen.h"
-#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/views/animation/animation_builder.h"
 #include "ui/views/animation/ink_drop.h"
@@ -81,6 +82,7 @@
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "ui/views/controls/webview/webview.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
@@ -378,21 +380,22 @@ class Previa : public content::WebContentsDelegate,
 
     // Nasce do ponto do clique (o ponteiro, no Shift+clique), crescendo e
     // aparecendo. Com "menos movimento" no sistema, aparece de uma vez.
-    gfx::Point ponto = display::Screen::Get()->GetCursorScreenPoint();
-    views::View::ConvertPointFromScreen(tela_, &ponto);
-    gfx::Transform inicio;
-    inicio.Translate(ponto.x(), ponto.y());
-    inicio.Scale(0.92, 0.92);
-    inicio.Translate(-ponto.x(), -ponto.y());
-    tela_->layer()->SetTransform(inicio);
-    tela_->layer()->SetOpacity(0.0f);
-    views::AnimationBuilder()
-        .Once()
-        .SetDuration(
-            gfx::Animation::RichAnimationDuration(base::Milliseconds(260)))
-        .SetOpacity(tela_->layer(), 1.0f, gfx::Tween::EASE_OUT)
-        .SetTransform(tela_->layer(), gfx::Transform(),
-                      gfx::Tween::FAST_OUT_SLOW_IN);
+    if (movimento::Permitido()) {
+      gfx::Point ponto = display::Screen::Get()->GetCursorScreenPoint();
+      views::View::ConvertPointFromScreen(tela_, &ponto);
+      gfx::Transform inicio;
+      inicio.Translate(ponto.x(), ponto.y());
+      inicio.Scale(0.92, 0.92);
+      inicio.Translate(-ponto.x(), -ponto.y());
+      tela_->layer()->SetTransform(inicio);
+      tela_->layer()->SetOpacity(0.0f);
+      views::AnimationBuilder()
+          .Once()
+          .SetDuration(base::Milliseconds(260))
+          .SetOpacity(tela_->layer(), 1.0f, gfx::Tween::EASE_OUT)
+          .SetTransform(tela_->layer(), gfx::Transform(),
+                        gfx::Tween::FAST_OUT_SLOW_IN);
+    }
     tela_->pagina()->RequestFocus();
 
     browser_->GetTabStripModel()->AddObserver(this);
@@ -408,8 +411,7 @@ class Previa : public content::WebContentsDelegate,
   // Fecha esmaecendo (120 ms; com "menos movimento", na hora). Devolve
   // quanto falta pra sumir de vez.
   base::TimeDelta EsconderAnimado() {
-    const base::TimeDelta tempo =
-        gfx::Animation::RichAnimationDuration(base::Milliseconds(120));
+    const base::TimeDelta tempo = movimento::Duracao(base::Milliseconds(120));
     if (!tela_ || !tela_->GetVisible() || tempo.is_zero()) {
       Esconder();
       return base::TimeDelta();
@@ -607,6 +609,13 @@ class Previa : public content::WebContentsDelegate,
     browser_->GetTabStripModel()->RemoveObserver(this);
     icones_.Reset();
     fundo_.reset();
+    // Ao esconder a prévia com o foco dentro dela, o Views avançava até
+    // o logo da lateral. A troca de aba guardava esse foco para a origem,
+    // e fechar a nova aba pelo teclado voltava ao logo em vez da página.
+    if (auto* foco = janela_->GetFocusManager();
+        foco && tela_->Contains(foco->GetFocusedView())) {
+      foco->ClearFocus();
+    }
     tela_->pagina()->SetWebContents(nullptr);
     contents_->SetDelegate(nullptr);
     std::unique_ptr<content::WebContents> pagina = std::move(contents_);
@@ -624,9 +633,12 @@ class Previa : public content::WebContentsDelegate,
               ->GetIndexRange()
               .end());
     }
-    modelo->InsertWebContentsAt(onde, std::move(pagina),
-                                AddTabTypes::ADD_ACTIVE,
-                                modelo->GetTabGroupForTab(indice));
+    // Preserve o vínculo do link. Com outras abas à direita, o modelo
+    // precisa saber a qual aba voltar quando esta for fechada.
+    modelo->InsertWebContentsAt(
+        onde, std::move(pagina),
+        AddTabTypes::ADD_ACTIVE | AddTabTypes::ADD_INHERIT_OPENER,
+        modelo->GetTabGroupForTab(indice));
     if (dividir) {
       // À direita da origem; numa divisão, entra nela (até 4 abas).
       tabs::TabInterface* const aba_nova =

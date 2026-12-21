@@ -15,6 +15,7 @@
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
@@ -109,6 +110,7 @@
 #include "ui/views/layout/fill_layout.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/view_observer.h"
 #include "ui/views/view_utils.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/window/dialog_delegate.h"
@@ -1862,6 +1864,11 @@ class PaginaDeEspacos : public views::View,
     const std::vector<containers::Container> todos_containers =
         containers::GetAll(perfil_);
     for (const espacos::Espaco& espaco : espacos::Todos(perfil_)) {
+      // O temporário (o do Claude) é de uma janela e some sozinho: não se
+      // edita nem se exclui daqui.
+      if (espaco.temporario) {
+        continue;
+      }
       std::u16string container = u"Sem container";
       for (const containers::Container& c : todos_containers) {
         if (c.id == espaco.container) {
@@ -1948,7 +1955,9 @@ class PaginaDeEspacos : public views::View,
     seletor->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(14, 14)));
     cor->Adicionar(std::move(seletor));
 
-    const std::vector<espacos::Espaco> todos = espacos::Todos(perfil_);
+    // Na ordem da lista acima, sem os temporários (o do Claude), que ela
+    // não mostra.
+    const std::vector<espacos::Espaco> todos = DaPessoa();
     size_t posicao = 0;
     while (posicao < todos.size() && todos[posicao].id != id) {
       ++posicao;
@@ -2018,17 +2027,30 @@ class PaginaDeEspacos : public views::View,
     Gravar(*espaco);
   }
 
+  std::vector<espacos::Espaco> DaPessoa() const {
+    std::vector<espacos::Espaco> todos = espacos::Todos(perfil_);
+    std::erase_if(todos,
+                  [](const espacos::Espaco& e) { return e.temporario; });
+    return todos;
+  }
+
+  // Troca de lugar com o vizinho na lista que a página mostra (sem os
+  // temporários): vai pra posição dele na lista inteira.
   void Mover(std::string id, int sentido) {
-    const std::vector<espacos::Espaco> todos = espacos::Todos(perfil_);
-    for (size_t i = 0; i < todos.size(); ++i) {
-      if (todos[i].id == id) {
-        if (sentido < 0 && i == 0) {
-          return;
-        }
-        espacos::Mover(perfil_, id, i + sentido);
-        return;
-      }
+    const std::vector<espacos::Espaco> da_pessoa = DaPessoa();
+    const auto it = std::ranges::find(da_pessoa, id, &espacos::Espaco::id);
+    if (it == da_pessoa.end()) {
+      return;
     }
+    const size_t i = static_cast<size_t>(it - da_pessoa.begin());
+    if ((sentido < 0 && i == 0) ||
+        (sentido > 0 && i + 1 >= da_pessoa.size())) {
+      return;
+    }
+    const std::string& vizinho = da_pessoa[i + sentido].id;
+    const std::vector<espacos::Espaco> todos = espacos::Todos(perfil_);
+    const auto onde = std::ranges::find(todos, vizinho, &espacos::Espaco::id);
+    espacos::Mover(perfil_, id, static_cast<size_t>(onde - todos.begin()));
   }
 
   // Como no Zen, pergunta antes: as abas e os fixados do espaço vão junto.
@@ -2437,7 +2459,8 @@ class ComBotaoDeFechar : public views::View {
       }
     }
     const gfx::Size tamanho = fechar_->GetPreferredSize();
-    fechar_->SetBounds(width() - tamanho.width(), 10, tamanho.width(),
+    // Preserve a margem da barra de rolagem, inclusive em janelas estreitas.
+    fechar_->SetBounds(width() - tamanho.width() - 6, 10, tamanho.width(),
                        tamanho.height());
   }
 
@@ -2479,10 +2502,17 @@ class ItemDoMenu : public views::Button {
                      ui::ImageModel::FromVectorIcon(
                          icone, ui::kColorIconSecondary, 16)))
         ->SetCanProcessEventsWithinSubtree(false);
-    AddChildView(Titulo(nome, 14, gfx::Font::Weight::NORMAL))
-        ->SetCanProcessEventsWithinSubtree(false);
+    nome_ = AddChildView(Titulo(nome, 14, gfx::Font::Weight::NORMAL));
+    nome_->SetCanProcessEventsWithinSubtree(false);
     SetPreferredSize(gfx::Size(kLarguraMenu - 16, kAlturaItemMenu));
     GetViewAccessibility().SetName(nome);
+  }
+
+  void Compactar(bool compacto, int altura) {
+    nome_->SetVisible(!compacto);
+    SetTooltipText(compacto ? std::u16string(nome_->GetText())
+                            : std::u16string());
+    SetPreferredSize(gfx::Size(kLarguraMenu - 16, altura));
   }
 
   void SetEscolhido(bool escolhido) {
@@ -2519,13 +2549,14 @@ class ItemDoMenu : public views::Button {
   }
 
  private:
+  raw_ptr<views::Label> nome_;
   bool escolhido_ = false;
 };
 
 BEGIN_METADATA(ItemDoMenu)
 END_METADATA
 
-class JanelaDeConfiguracoes : public views::View {
+class JanelaDeConfiguracoes : public views::View, public views::ViewObserver {
   METADATA_HEADER(JanelaDeConfiguracoes, views::View)
 
  public:
@@ -2536,14 +2567,13 @@ class JanelaDeConfiguracoes : public views::View {
     layout->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kStretch);
 
-    auto* menu = AddChildView(std::make_unique<views::View>());
-    menu->SetLayoutManager(std::make_unique<views::BoxLayout>(
+    menu_ = AddChildView(std::make_unique<views::View>());
+    menu_->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical,
         gfx::Insets::TLBR(18, 8, 12, 8), 2));
-    menu->SetPreferredSize(gfx::Size(kLarguraMenu, 0));
-    menu->AddChildView(
-            Titulo(u"Configurações", 15, gfx::Font::Weight::SEMIBOLD))
-        ->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(0, 14, 12, 0)));
+    titulo_ = menu_->AddChildView(
+        Titulo(u"Configurações", 15, gfx::Font::Weight::SEMIBOLD));
+    titulo_->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(0, 14, 12, 0)));
     struct Entrada {
       raw_ref<const gfx::VectorIcon> icone;
       const char16_t* nome;
@@ -2558,11 +2588,12 @@ class JanelaDeConfiguracoes : public views::View {
         {raw_ref(vector_icons::kWorkIcon), u"Containers"},
         {raw_ref(vector_icons::kKeyboardIcon), u"Atalhos"},
     };
-    for (size_t i = 0; i < std::size(entradas); ++i) {
-      itens_.push_back(menu->AddChildView(std::make_unique<ItemDoMenu>(
-          *entradas[i].icone, entradas[i].nome,
+    for (const Entrada& entrada : entradas) {
+      const auto aba = static_cast<Aba>(itens_.size());
+      itens_.push_back(menu_->AddChildView(std::make_unique<ItemDoMenu>(
+          *entrada.icone, entrada.nome,
           base::BindRepeating(&JanelaDeConfiguracoes::SelecionarDepois,
-                              base::Unretained(this), static_cast<Aba>(i)))));
+                              base::Unretained(this), aba))));
     }
 
     auto* divisa = AddChildView(std::make_unique<views::Separator>());
@@ -2572,7 +2603,38 @@ class JanelaDeConfiguracoes : public views::View {
     conteudo_ = AddChildView(std::make_unique<views::View>());
     conteudo_->SetLayoutManager(std::make_unique<views::FillLayout>());
     layout->SetFlexForView(conteudo_, 1);
-    SetPreferredSize(gfx::Size(kLarguraJanela, kAlturaJanela));
+    BrowserView* janela = BrowserView::GetBrowserViewForBrowser(browser);
+    if (janela) {
+      janela_.Observe(janela);
+    }
+    Ajustar(janela);
+  }
+
+  void OnViewBoundsChanged(views::View* janela) override { Ajustar(janela); }
+
+  void OnViewIsDeleting(views::View*) override { janela_.Reset(); }
+
+  // O diálogo é recortado pela janela do Norte. Preserve primeiro o
+  // espaço dos controles. Em janelas estreitas, os ícones do menu mantêm
+  // os nomes nas dicas e na árvore de acessibilidade.
+  void Ajustar(views::View* janela) {
+    gfx::Size tamanho(kLarguraJanela, kAlturaJanela);
+    if (janela && !janela->size().IsEmpty()) {
+      tamanho.SetToMin(gfx::Size(std::max(0, janela->width() - 24),
+                                 std::max(0, janela->height() - 64)));
+    }
+    const int largura = tamanho.width() - (kLarguraJanela - kLarguraMenu);
+    const bool compacto = largura < 156;
+    const bool com_titulo = !compacto && tamanho.height() >= 380;
+    menu_->SetPreferredSize(gfx::Size(compacto ? 60 : largura, 0));
+    titulo_->SetVisible(com_titulo);
+    const int disponivel = tamanho.height() - 30 - (com_titulo ? 36 : 0);
+    const int altura = std::clamp(
+        disponivel / static_cast<int>(itens_.size()) - 2, 20, kAlturaItemMenu);
+    for (ItemDoMenu* item : itens_) {
+      item->Compactar(compacto, altura);
+    }
+    SetPreferredSize(tamanho);
   }
 
   void Selecionar(Aba aba) {
@@ -2664,8 +2726,11 @@ class JanelaDeConfiguracoes : public views::View {
   }
 
   raw_ptr<BrowserWindowInterface> browser_;
+  raw_ptr<views::View> menu_;
+  raw_ptr<views::Label> titulo_;
   std::vector<raw_ptr<ItemDoMenu>> itens_;
   raw_ptr<views::View> conteudo_ = nullptr;
+  base::ScopedObservation<views::View, views::ViewObserver> janela_{this};
   base::WeakPtrFactory<JanelaDeConfiguracoes> weak_factory_{this};
 };
 
@@ -2793,6 +2858,11 @@ class EditorDeEspaco : public views::DialogDelegate {
     std::string id = id_;
     std::optional<espacos::Espaco> atual =
         id.empty() ? std::nullopt : espacos::Get(perfil_, id);
+    // O espaço sumiu com o diálogo aberto (o temporário do Claude fecha
+    // sozinho; outra janela excluiu): não recria como espaço novo.
+    if (!id.empty() && !atual) {
+      return;
+    }
     if (!atual) {
       atual = espacos::Criar(perfil_, nome, icone, cor_, container);
       id = atual->id;
@@ -2904,7 +2974,6 @@ void Mostrar(BrowserWindowInterface* browser, Aba aba) {
   dialogo->SetShowCloseButton(false);
   dialogo->SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
   dialogo->set_margins(gfx::Insets());
-  dialogo->set_fixed_width(kLarguraJanela);
 
   auto conteudo = std::make_unique<ComBotaoDeFechar>();
   conteudo

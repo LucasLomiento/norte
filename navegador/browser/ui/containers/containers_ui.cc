@@ -295,7 +295,17 @@ class SubmenuDeEspacos : public ui::SimpleMenuModel,
             tab_strip->GetTabGroupForTab(index)) {
       atual = espacos::EspacoDoGrupo(tab_strip->profile(), grupo->ToString());
     }
-    for (const espacos::Espaco& espaco : espacos::Todos(tab_strip->profile())) {
+    // Os espaços desta janela: o temporário (o do Claude) de outra janela
+    // não aparece (mover pra ele criava o grupo dele aqui também).
+    std::vector<std::string> grupos;
+    if (tab_strip->group_model()) {
+      for (const tab_groups::TabGroupId& id :
+           tab_strip->group_model()->ListTabGroups()) {
+        grupos.push_back(id.ToString());
+      }
+    }
+    for (const espacos::Espaco& espaco :
+         espacos::DaJanela(tab_strip->profile(), grupos)) {
       if (espaco.id == atual) {
         continue;
       }
@@ -528,7 +538,8 @@ int AbrirEmContainer(TabStripModel* tab_strip,
                      const GURL& url,
                      std::string_view id,
                      int index,
-                     bool ativar) {
+                     bool ativar,
+                     ui::PageTransition transicao) {
   Profile* profile = tab_strip->profile();
   scoped_refptr<content::SiteInstance> site_instance =
       id.empty() ? content::SiteInstance::CreateForURL(profile, url)
@@ -553,11 +564,15 @@ int AbrirEmContainer(TabStripModel* tab_strip,
       }
     }
   }
+  int flags = ativar ? AddTabTypes::ADD_ACTIVE : AddTabTypes::ADD_NONE;
+  if (index == tab_strip->active_index() &&
+      ui::PageTransitionCoreTypeIs(transicao, ui::PAGE_TRANSITION_LINK)) {
+    flags |= AddTabTypes::ADD_INHERIT_OPENER;
+  }
   const int inserida = tab_strip->InsertWebContentsAt(
-      depois_de + 1, content::WebContents::Create(params),
-      ativar ? AddTabTypes::ADD_ACTIVE : AddTabTypes::ADD_NONE, grupo);
+      depois_de + 1, content::WebContents::Create(params), flags, grupo);
   content::NavigationController::LoadURLParams load(url);
-  load.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+  load.transition_type = transicao;
   tab_strip->GetWebContentsAt(inserida)->GetController().LoadURLWithParams(
       load);
   return inserida;

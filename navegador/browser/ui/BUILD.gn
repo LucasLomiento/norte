@@ -53,6 +53,7 @@ source_set("ui") {
     "menu_da_pagina.h",
     "menu_do_logo.cc",
     "menu_do_logo.h",
+    "movimento.h",
     "painel_da_memoria.cc",
     "painel_da_memoria.h",
     "previa.cc",
