@@ -44,7 +44,7 @@ index e8b59e5765..b08b7c7474 100644
      current_motion_ = BrowserAnimationMotion();
      return true;
 diff --git i/chrome/browser/ui/browser_tab_strip_model_delegate.cc w/chrome/browser/ui/browser_tab_strip_model_delegate.cc
-index f02b1bb66a..16cdf95664 100644
+index 62becf736e..254507d821 100644
 --- i/chrome/browser/ui/browser_tab_strip_model_delegate.cc
 +++ w/chrome/browser/ui/browser_tab_strip_model_delegate.cc
 @@ -62,6 +62,7 @@
@@ -55,7 +55,7 @@ index f02b1bb66a..16cdf95664 100644
  #include "ui/base/mojom/window_show_state.mojom.h"
  
  #if BUILDFLAG(IS_CHROMEOS)
-@@ -521,7 +522,20 @@ void BrowserTabStripModelDelegate::CloseTab(
+@@ -526,7 +527,20 @@ void BrowserTabStripModelDelegate::CloseTab(
          if (tab->GetGroup().has_value()) {
            base::RecordAction(base::UserMetricsAction("CloseGroupedTab"));
  
@@ -78,18 +78,18 @@ index f02b1bb66a..16cdf95664 100644
              // closed from the browser by adding a new tab.
              chrome::NewTab(browser, NewTabTypes::kNoUserAction);
 diff --git i/chrome/browser/ui/startup/startup_browser_creator_impl.cc w/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-index 6b030c1f66..7ab5cb4ea7 100644
+index 76fae29e58..36191fee75 100644
 --- i/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 +++ w/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-@@ -69,6 +69,7 @@
- #include "content/public/browser/dom_storage_context.h"
+@@ -67,6 +67,7 @@
+ #include "components/prefs/pref_service.h"
  #include "content/public/browser/storage_partition.h"
  #include "content/public/common/content_switches.h"
 +#include "navegador/browser/ui/rotas.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
  #include "ui/base/page_transition_types.h"
- #include "ui/base/window_open_disposition.h"
- #include "url/origin.h"
-@@ -366,6 +367,15 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+ #include "url/gurl.h"
+@@ -369,6 +370,15 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
    }
    CHECK(profile_);
  
@@ -105,7 +105,7 @@ index 6b030c1f66..7ab5cb4ea7 100644
    bool first_tab = true;
    bool process_headless_commands = headless::ShouldProcessHeadlessCommands();
    custom_handlers::ProtocolHandlerRegistry* registry =
-@@ -465,6 +475,7 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+@@ -469,6 +479,7 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
      Navigate(&params);
      first_tab = false;
    }
@@ -114,7 +114,7 @@ index 6b030c1f66..7ab5cb4ea7 100644
        !process_headless_commands) {
      // TODO(sky): this is a work around for 110909. Figure out why it's needed.
 diff --git i/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc w/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
-index f94e9e9559..8ecf41b21d 100644
+index 01f90c8ea4..f1a1069b27 100644
 --- i/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
 +++ w/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
 @@ -227,6 +227,14 @@ void TabGroupSyncDelegateDesktop::ConnectLocalTabGroup(
@@ -146,7 +146,7 @@ index f94e9e9559..8ecf41b21d 100644
    // Update the local group with the new data. This will open new tabs, close
    // tabs, and navigate tabs to match the saved group.
 diff --git i/chrome/browser/ui/tabs/tab_strip_model.cc w/chrome/browser/ui/tabs/tab_strip_model.cc
-index 4a85ea7e9e..cabeccc099 100644
+index 071f220548..d18e22774b 100644
 --- i/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ w/chrome/browser/ui/tabs/tab_strip_model.cc
 @@ -4,6 +4,9 @@
@@ -159,15 +159,15 @@ index 4a85ea7e9e..cabeccc099 100644
  #include <algorithm>
  #include <cstddef>
  #include <cstdint>
-@@ -88,6 +91,7 @@
+@@ -84,6 +87,7 @@
+ #include "chrome/browser/ui/web_applications/web_app_tabbed_utils.h"
  #include "chrome/common/chrome_features.h"
- #include "chrome/common/webui_url_constants.h"
  #include "chrome/grit/generated_resources.h"
 +#include "navegador/browser/divisao/visual.h"
  #include "components/commerce/core/commerce_utils.h"
  #include "components/content_settings/core/browser/host_content_settings_map.h"
  #include "components/content_settings/core/common/content_settings.h"
-@@ -195,6 +199,73 @@ void RecordToggleFocusGroupMetrics(bool is_unfocus,
+@@ -279,6 +283,73 @@ bool CanLockEphemeralGroupOnExit(
    }
  }
  
@@ -241,7 +241,7 @@ index 4a85ea7e9e..cabeccc099 100644
  }  // namespace
  
  TabGroupModelFactory::TabGroupModelFactory() {
-@@ -1016,6 +1087,9 @@ void TabStripModel::SendDetachWebContentsNotifications(
+@@ -1104,6 +1175,9 @@ void TabStripModel::SendDetachWebContentsNotifications(
      }
    }
  
@@ -251,7 +251,7 @@ index 4a85ea7e9e..cabeccc099 100644
    if (empty()) {
      for (auto& observer : observers_) {
        observer.TabStripEmpty();
-@@ -1041,14 +1115,35 @@ void TabStripModel::ActivateTab(tabs::TabInterface* tab,
+@@ -1129,14 +1203,35 @@ void TabStripModel::ActivateTab(tabs::TabInterface* tab,
  
    scrubbing_metrics_.IncrementPressCount(user_gesture);
  
@@ -287,7 +287,7 @@ index 4a85ea7e9e..cabeccc099 100644
  }
  
  int TabStripModel::MoveWebContentsAt(int index,
-@@ -1342,7 +1437,15 @@ void TabStripModel::CloseWebContents(content::WebContents* contents,
+@@ -1434,7 +1529,15 @@ void TabStripModel::CloseWebContents(content::WebContents* contents,
  
    CHECK(contents);
    CHECK_NE(GetIndexOfWebContents(contents), kNoTab);
@@ -303,7 +303,7 @@ index 4a85ea7e9e..cabeccc099 100644
  }
  
  void TabStripModel::CloseWebContentsAt(int index, uint32_t close_types) {
-@@ -1589,7 +1692,10 @@ void TabStripModel::DeselectTabAt(int index) {
+@@ -1681,7 +1784,10 @@ void TabStripModel::DeselectTabAt(int index) {
      // If the tab is already deselected, no need to do anything.
      return;
    } else if (selection_model_.size() == 1 ||
@@ -315,7 +315,7 @@ index 4a85ea7e9e..cabeccc099 100644
      // One tab must be selected and this tab is currently selected so we can't
      // unselect it.
      return;
-@@ -1898,6 +2004,24 @@ void TabStripModel::UpdateSplitLayout(
+@@ -1990,6 +2096,24 @@ void TabStripModel::UpdateSplitLayout(
  
    split_tabs::SplitTabData* split_data = GetSplitData(split_id);
  
@@ -340,7 +340,7 @@ index 4a85ea7e9e..cabeccc099 100644
    if (split_data->visual_data()->split_layout() == tab_layout) {
      return;
    }
-@@ -1987,7 +2111,10 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+@@ -2084,7 +2208,10 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
      split_tabs::SplitTabCreatedSource source) {
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
  
@@ -352,7 +352,7 @@ index 4a85ea7e9e..cabeccc099 100644
        << "Invalid index count: " << indices.size();
  
    // If there is only one entry in `indices`, use the active index as the pivot
-@@ -1995,6 +2122,8 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+@@ -2092,6 +2219,8 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
    if (indices.size() == 1u) {
      indices.insert(indices.begin(), active_index());
    }
@@ -361,7 +361,7 @@ index 4a85ea7e9e..cabeccc099 100644
    int pivot_index = indices[0];
    CHECK(pivot_index != kNoTab);
    // Check that the indices are unique.
-@@ -2030,7 +2159,12 @@ void TabStripModel::RestoreSplit(split_tabs::SplitTabId split_id,
+@@ -2126,7 +2255,12 @@ void TabStripModel::RestoreSplit(split_tabs::SplitTabId split_id,
                                   split_tabs::SplitTabVisualData visual_data) {
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
    CHECK(std::ranges::is_sorted(indices));
@@ -375,7 +375,7 @@ index 4a85ea7e9e..cabeccc099 100644
  
    // Ideally these are consecutive indices from the restore flow and the pivot
    // index does not matter. However, given there are numerous steps in restore
-@@ -2205,6 +2339,164 @@ void TabStripModel::PromoteEphemeralTabGroup(
+@@ -2329,6 +2463,164 @@ void TabStripModel::PromoteEphemeralTabGroup(
    }
  }
  
@@ -540,19 +540,19 @@ index 4a85ea7e9e..cabeccc099 100644
  // Returns the ID of the group that is focused. If no group is focused,
  // returns nullopt.
  std::optional<tab_groups::TabGroupId> TabStripModel::GetFocusedGroup() const {
-@@ -2966,6 +3258,11 @@ void TabStripModel::ExecuteContextMenuCommand(int context_index,
+@@ -3180,6 +3472,11 @@ void TabStripModel::ExecuteContextMenuCommand(tabs::TabHandle context_tab,
      }
  
      case CommandTogglePinned: {
 +      // navegador: "Adicionar aos favoritos" põe o site nos favoritos do
 +      // espaço (navegador/browser/containers/fixos.h) em vez de fixar a aba.
-+      if (navegador::fixos::AlternarFavorito(GetWebContentsAt(context_index))) {
++      if (navegador::fixos::AlternarFavorito(context_tab_ptr->GetContents())) {
 +        break;
 +      }
        base::UmaHistogramCounts1000(
            "Tab.ContextMenu.TogglePinned.SelectedTabsCount",
            selection_model_.size());
-@@ -3538,6 +3835,10 @@ void TabStripModel::ExecuteCloseTabsCommand(
+@@ -3801,6 +4098,10 @@ void TabStripModel::ExecuteCloseTabsCommand(
        tabs_to_close.push_back(t);
      }
    }
@@ -563,7 +563,7 @@ index 4a85ea7e9e..cabeccc099 100644
    std::vector<tab_groups::TabGroupId> groups_to_delete =
        GetGroupsDestroyedFromRemovingTabs(tabs_to_close);
  
-@@ -3561,7 +3862,11 @@ void TabStripModel::ExecuteCloseTabsCommand(
+@@ -3824,7 +4125,11 @@ void TabStripModel::ExecuteCloseTabsCommand(
      delegate_->OnGroupsDestruction(groups_to_delete, std::move(close_callback),
                                     delete_groups);
    } else {
@@ -575,7 +575,7 @@ index 4a85ea7e9e..cabeccc099 100644
    }
  }
  
-@@ -5051,6 +5356,36 @@ std::unique_ptr<tabs::TabModel> TabStripModel::RemoveTabFromIndexImpl(
+@@ -5363,6 +5668,36 @@ std::unique_ptr<tabs::TabModel> TabStripModel::RemoveTabFromIndexImpl(
    if (removed_tab_is_split) {
      next_selected_index = GetIndexOfTab(
          GetSplitData(tab_to_remove->GetSplit().value())->ListTabs()[0]);
@@ -612,7 +612,7 @@ index 4a85ea7e9e..cabeccc099 100644
      RemoveSplitImpl(tab_to_remove->GetSplit().value(),
                      SplitTabChange::SplitTabRemoveReason::kSplitTabRemoved);
    }
-@@ -5215,12 +5550,21 @@ void TabStripModel::MoveTabsToIndexImpl(
+@@ -5527,12 +5862,21 @@ void TabStripModel::MoveTabsToIndexImpl(
    CHECK(all_tabs_pinned || all_tabs_unpinned);
    CHECK(std::ranges::is_sorted(tab_indices));
  
@@ -635,7 +635,7 @@ index 4a85ea7e9e..cabeccc099 100644
  }
  
  void TabStripModel::TabGroupStateChanged(
-@@ -6238,7 +6582,9 @@ void TabStripModel::CreateHistoricalSplitIfClosing(
+@@ -6531,7 +6875,9 @@ void TabStripModel::CreateHistoricalSplitIfClosing(
        }
      }
      for (const auto& [split_id, count] : split_closing_counts) {
@@ -647,7 +647,7 @@ index 4a85ea7e9e..cabeccc099 100644
        }
      }
 diff --git i/chrome/browser/ui/views/animations/tab_strip_animations.cc w/chrome/browser/ui/views/animations/tab_strip_animations.cc
-index 6460d13872..c18dfc60b1 100644
+index b2ad73ad50..2257008ef8 100644
 --- i/chrome/browser/ui/views/animations/tab_strip_animations.cc
 +++ w/chrome/browser/ui/views/animations/tab_strip_animations.cc
 @@ -6,6 +6,7 @@
@@ -658,18 +658,14 @@ index 6460d13872..c18dfc60b1 100644
  #include "ui/base/interaction/safe_castable.h"
  
  DEFINE_SAFE_CAST_TARGET(TabStripAnimations)
-@@ -54,19 +55,22 @@ TabStripAnimations::TabStripAnimations() {
+@@ -54,16 +55,23 @@ TabStripAnimations::TabStripAnimations() {
  TabStripAnimations::~TabStripAnimations() = default;
  
  TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
--  const bool use_flyover =
--      browser_animations::GetPanelAnimationType() ==
--      browser_animations::PanelAnimationType::kClipAndSingleReflow;
--  const int expand_duration_ms = use_flyover ? 300 : 400;
--  const int collapse_duration_ms = use_flyover ? 250 : 350;
+-  const int expand_duration_ms = browser_animations::GetLongExpandShowMs();
+-  const int collapse_duration_ms = browser_animations::GetLongExpandHideMs();
 -  const gfx::Tween::Type expand_collapse_tween =
--      use_flyover ? gfx::Tween::ACCEL_80_DECEL_20
--                  : gfx::Tween::EASE_IN_OUT_EMPHASIZED;
+-      browser_animations::GetLongExpandTweenType();
 +  // navegador: no Ctrl+S a página acompanha a lateral a cada quadro.
 +  // Começa a mudar de largura logo e desacelera ao chegar.
 +  constexpr int expand_duration_ms =
@@ -677,6 +673,7 @@ index 6460d13872..c18dfc60b1 100644
 +  constexpr int collapse_duration_ms =
 +      navegador::movimento::kRecolher.InMilliseconds();
 +  constexpr auto expand_collapse_tween = gfx::Tween::ACCEL_20_DECEL_60;
+ 
    // The sequence goes: one corner disappears, the top animates, and then the
    // other corner appears. These are the percentages of the animation at which
    // these changes happen.
@@ -689,51 +686,42 @@ index 6460d13872..c18dfc60b1 100644
  
    return Groups(Group(
        kVerticalTabStrip,
-@@ -106,28 +110,26 @@ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
+@@ -103,9 +111,8 @@ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
        // The expand and collapse hover animation doesn't shift contents during
        // the animation and so shares the same animation parameters across all
        // the supported platforms.
--      Motion(
--          kExpandOnHover, TotalDurationMs(browser_animations::kFlyoutShowMs),
--          browser_animations::kFlyoutTween,
--          Animate(kTabStripHoverWidth, FromValue(0.0), ToValue(1.0)),
--          Animate(kTopCorner, FromValue(DefaultValue()), ToValue(-1.0)),
--          Animate(kBottomCorner, FromValue(1.0), ToValue(-1.0)),
--          Sequence(
--              kTabStripHoverOpacity, StartingValue(0.0),
--              Transition::kStartAtOldValue,
--              Segment(StartMs(0), EndMs(browser_animations::kFlyoutFadeMs),
--                      ToValue(1.0), browser_animations::kFlyoutFadeInTween))),
--      Motion(kCollapseOnHover,
--             TotalDurationMs(browser_animations::kFlyoutHideMs),
--             browser_animations::kFlyoutTween,
+-      Motion(kExpandOnHover,
+-             TotalDurationMs(browser_animations::kShortExpandShowMs),
+-             browser_animations::kShortExpandTween,
 +      Motion(kExpandOnHover, TotalDurationMs(kExpandOnHoverMs),
 +             gfx::Tween::ACCEL_20_DECEL_100,
-+             Animate(kTabStripHoverWidth, FromValue(0.0), ToValue(1.0)),
-+             Animate(kTopCorner, FromValue(DefaultValue()), ToValue(-1.0)),
-+             Animate(kBottomCorner, FromValue(1.0), ToValue(-1.0)),
-+             Sequence(
-+                 kTabStripHoverOpacity, StartingValue(0.0),
-+                 Transition::kStartAtOldValue,
-+                 Segment(StartMs(0), EndMs(browser_animations::kFlyoutFadeMs),
-+                         ToValue(1.0), browser_animations::kFlyoutFadeInTween))),
+              Animate(kTabStripHoverWidth, FromValue(0.0), ToValue(1.0)),
+              Animate(kTopCorner, FromValue(DefaultValue()), ToValue(-1.0)),
+              Animate(kBottomCorner, FromValue(1.0), ToValue(-1.0)),
+@@ -115,17 +122,15 @@ TabStripAnimations::GroupInfos TabStripAnimations::GenerateAnimations() const {
+                               EndMs(browser_animations::kShortExpandFadeMs),
+                               ToValue(1.0),
+                               browser_animations::kShortExpandFadeInTween))),
+-      Motion(kCollapseOnHover,
+-             TotalDurationMs(browser_animations::kShortExpandHideMs),
+-             browser_animations::kShortExpandTween,
 +      Motion(kCollapseOnHover, TotalDurationMs(kCollapseOnHoverMs),
 +             gfx::Tween::FAST_OUT_SLOW_IN_2,
               Animate(kTabStripHoverWidth, FromValue(1.0), ToValue(0.0)),
               Animate(kTopCorner, FromValue(-1.0), ToValue(DefaultValue())),
               Animate(kBottomCorner, FromValue(-1.0), ToValue(1.0)),
-              Sequence(
-                  kTabStripHoverOpacity, StartingValue(1.0),
-                  Transition::kStartAtOldValue,
--                 Segment(StartMs(browser_animations::kFlyoutHideMs -
-+                 Segment(StartMs(kCollapseOnHoverMs -
-                                  browser_animations::kFlyoutFadeMs),
--                         EndMs(browser_animations::kFlyoutHideMs), ToValue(0.0),
-+                         EndMs(kCollapseOnHoverMs), ToValue(0.0),
-                          browser_animations::kFlyoutFadeOutTween)))));
+              Sequence(kTabStripHoverOpacity, StartingValue(1.0),
+                       Transition::kStartAtOldValue,
+-                      Segment(StartMs(browser_animations::kShortExpandHideMs -
++                      Segment(StartMs(kCollapseOnHoverMs -
+                                       browser_animations::kShortExpandFadeMs),
+-                              EndMs(browser_animations::kShortExpandHideMs),
+-                              ToValue(0.0),
++                              EndMs(kCollapseOnHoverMs), ToValue(0.0),
+                               browser_animations::kShortExpandFadeOutTween)))));
  }
 diff --git i/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc w/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
-index c5c871f198..c465a21b3e 100644
+index 1430aa3972..e81d2f37ae 100644
 --- i/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
 +++ w/chrome/browser/ui/views/tabs/common/root_tab_collection_node.cc
 @@ -2,6 +2,7 @@
@@ -744,7 +732,7 @@ index c5c871f198..c465a21b3e 100644
  #include "chrome/browser/ui/views/tabs/common/root_tab_collection_node.h"
  
  #include "base/stl_util.h"
-@@ -266,6 +267,8 @@ void RootTabCollectionNode::OnTabGroupFocusChanged(
+@@ -270,6 +271,8 @@ void RootTabCollectionNode::OnTabGroupFocusChanged(
    tab_strip_controller_->TabGroupFocusChanged(new_focused_group_id,
                                                old_focused_group_id);
  
@@ -754,7 +742,7 @@ index c5c871f198..c465a21b3e 100644
      view()->InvalidateLayout();
    }
 diff --git i/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc w/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
-index b2158e2ccc..1874070cb7 100644
+index db75c304b2..320cc8fdf4 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc
 @@ -8,6 +8,7 @@
@@ -765,7 +753,7 @@ index b2158e2ccc..1874070cb7 100644
  #include "base/check_deref.h"
  #include "base/containers/flat_map.h"
  #include "base/containers/flat_set.h"
-@@ -496,6 +497,20 @@ void TabCollectionAnimatingLayoutManager::UpdateCurrentLayout() {
+@@ -581,6 +582,20 @@ void TabCollectionAnimatingLayoutManager::UpdateCurrentLayout() {
    current_layout_ = InterpolateLayout(percent);
  }
  
@@ -786,7 +774,7 @@ index b2158e2ccc..1874070cb7 100644
  views::SizeBounds TabCollectionAnimatingLayoutManager::GetAvailableHostSize()
      const {
    if (!host_view()) {
-@@ -590,6 +605,15 @@ bool TabCollectionAnimatingLayoutManager::RecalculateTarget() {
+@@ -675,6 +690,15 @@ bool TabCollectionAnimatingLayoutManager::RecalculateTarget() {
      return false;
    }
  
@@ -803,10 +791,10 @@ index b2158e2ccc..1874070cb7 100644
    // immediately snap to target for cross-axis bounds changes.
    const bool cross_axis_changed =
 diff --git i/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h w/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h
-index e95017e783..822ef799be 100644
+index d0a466fbf9..19a8f30385 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h
 +++ w/chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.h
-@@ -168,6 +168,11 @@ class TabCollectionAnimatingLayoutManager : public views::LayoutManagerBase {
+@@ -175,6 +175,11 @@ class TabCollectionAnimatingLayoutManager : public views::LayoutManagerBase {
      return *animation_coordinator_;
    }
  
@@ -819,10 +807,10 @@ index e95017e783..822ef799be 100644
      return &*target_layout_manager_;
    }
 diff --git i/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc w/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
-index 2d722b7cbe..533c771987 100644
+index 0c89559360..0d11048437 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
-@@ -290,6 +290,13 @@ TabDragHandler::GetFullySelectedGroups(
+@@ -295,6 +295,13 @@ TabDragHandler::GetFullySelectedGroups(
  
    std::map<tab_groups::TabGroupId, views::View*> selected_groups;
    for (const auto& [group_id, dragged_tab_count] : dragged_group_tab_counts) {
@@ -837,7 +825,7 @@ index 2d722b7cbe..533c771987 100644
      CHECK(group);
      if (group->tab_count() == dragged_tab_count) {
 diff --git i/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc w/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
-index 997eab88b6..a77eb37253 100644
+index 23d8023a0c..2a3fad3e62 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
 @@ -4,6 +4,8 @@
@@ -847,9 +835,9 @@ index 997eab88b6..a77eb37253 100644
 +#include "navegador/browser/containers/espacos_dados.h"
 +
  #include <algorithm>
- #include <variant>
- 
-@@ -135,7 +137,12 @@ const TabCollectionNode* TabStripCollectionController::GetAdjacentTab(
+ #include <memory>
+ #include <string_view>
+@@ -155,7 +157,12 @@ const TabCollectionNode* TabStripCollectionController::GetAdjacentTab(
  
  std::optional<tab_groups::TabGroupId>
  TabStripCollectionController::GetFocusedGroup() const {
@@ -864,7 +852,7 @@ index 997eab88b6..a77eb37253 100644
  
  bool TabStripCollectionController::IsGroupCollapsed(
 diff --git i/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc w/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-index f016525adc..2e65a3e56a 100644
+index e7fd0e4146..d6ff914b96 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 @@ -4,6 +4,9 @@
@@ -877,7 +865,7 @@ index f016525adc..2e65a3e56a 100644
  #include <algorithm>
  
  #include "base/logging.h"
-@@ -335,6 +338,34 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+@@ -315,6 +318,34 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
      }
    }
  
@@ -912,7 +900,7 @@ index f016525adc..2e65a3e56a 100644
    // Place the tabs separator if visible.
    gfx::Rect separator_bounds;
    if (should_show_separator) {
-@@ -368,8 +399,13 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+@@ -348,8 +379,13 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
                                       unpinned_tabs_scroll_view->GetVisible(),
                                       unpinned_container_bounds);
  
@@ -945,7 +933,7 @@ index b86cb48d44..f92af93f24 100644
  }
  
 diff --git i/ui/ozone/platform/wayland/host/wayland_screen.cc w/ui/ozone/platform/wayland/host/wayland_screen.cc
-index bd66860972..184b4920a8 100644
+index 44124970c2..15c946b314 100644
 --- i/ui/ozone/platform/wayland/host/wayland_screen.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_screen.cc
 @@ -35,6 +35,7 @@
@@ -956,7 +944,7 @@ index bd66860972..184b4920a8 100644
  #include "ui/ozone/platform/wayland/host/wayland_cursor_position.h"
  #include "ui/ozone/platform/wayland/host/wayland_idle_notify.h"
  #include "ui/ozone/platform/wayland/host/wayland_output.h"
-@@ -397,6 +398,13 @@ gfx::AcceleratedWidget WaylandScreen::GetAcceleratedWidgetAtScreenPoint(
+@@ -404,6 +405,13 @@ gfx::AcceleratedWidget WaylandScreen::GetAcceleratedWidgetAtScreenPoint(
    // point or not.
    auto* window =
        connection_->window_manager()->GetCurrentPointerOrTouchFocusedWindow();

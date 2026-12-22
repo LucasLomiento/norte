@@ -341,6 +341,8 @@ class TituloDoEspaco : public views::Button,
         browser_(browser) {
     SetLayoutManager(std::make_unique<views::FillLayout>());
     rotulo_ = AddChildView(std::make_unique<views::Label>());
+    // O realce do botão compõe o título sobre uma camada translúcida.
+    rotulo_->SetSubpixelRenderingEnabled(false);
     rotulo_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     rotulo_->SetElideBehavior(gfx::ELIDE_TAIL);
     // Texto onde o Dia põe o nome do perfil (~58 da borda da lateral).

@@ -1,5 +1,5 @@
 diff --git i/chrome/browser/browsing_data/BUILD.gn w/chrome/browser/browsing_data/BUILD.gn
-index bde16a01f0..0cce2b1ea7 100644
+index de381e9a69..16d55f8cf3 100644
 --- i/chrome/browser/browsing_data/BUILD.gn
 +++ w/chrome/browser/browsing_data/BUILD.gn
 @@ -97,6 +97,7 @@ source_set("impl") {
@@ -11,7 +11,7 @@ index bde16a01f0..0cce2b1ea7 100644
      ":constants",
      "//chrome/browser:browser_process",
 diff --git i/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc w/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
-index a1ed9c9e7b..f4646a4275 100644
+index 103ec3f0aa..2b3b7928c0 100644
 --- i/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
 +++ w/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
 @@ -169,6 +169,7 @@
@@ -22,7 +22,7 @@ index a1ed9c9e7b..f4646a4275 100644
  #include "net/base/features.h"
  #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
  #include "net/http/http_transaction_factory.h"
-@@ -1519,6 +1520,28 @@ void ChromeBrowsingDataRemoverDelegate::RemoveEmbedderData(
+@@ -1524,6 +1525,28 @@ void ChromeBrowsingDataRemoverDelegate::RemoveEmbedderData(
    }
  #endif  // !BUILDFLAG(IS_ANDROID)
  
@@ -52,7 +52,7 @@ index a1ed9c9e7b..f4646a4275 100644
    // DATA_TYPE_TABS
    if (remove_mask & constants::DATA_TYPE_TABS) {
 diff --git i/chrome/browser/prefs/BUILD.gn w/chrome/browser/prefs/BUILD.gn
-index f73a22f476..a897318ea5 100644
+index fd4a1c2e20..5a8411f298 100644
 --- i/chrome/browser/prefs/BUILD.gn
 +++ w/chrome/browser/prefs/BUILD.gn
 @@ -57,6 +57,7 @@ source_set("impl") {
@@ -64,10 +64,10 @@ index f73a22f476..a897318ea5 100644
      ":util",
      "//chrome/browser:browser_process",
 diff --git i/chrome/browser/prefs/browser_prefs.cc w/chrome/browser/prefs/browser_prefs.cc
-index fdd05fad32..5351b30d09 100644
+index 4d70dcc519..0dfcf38067 100644
 --- i/chrome/browser/prefs/browser_prefs.cc
 +++ w/chrome/browser/prefs/browser_prefs.cc
-@@ -227,6 +227,8 @@
+@@ -230,6 +230,8 @@
  #include "components/webui/chrome_urls/pref_names.h"
  #include "components/webui/flags/pref_service_flags_storage.h"
  #include "content/public/browser/render_process_host.h"
@@ -76,7 +76,7 @@ index fdd05fad32..5351b30d09 100644
  #include "content/public/common/buildflags.h"
  #include "extensions/buildflags/buildflags.h"
  #include "net/http/http_server_properties_manager.h"
-@@ -1715,6 +1717,7 @@ std::string GetCountry() {
+@@ -1781,6 +1783,7 @@ std::string GetCountry() {
  }
  
  void RegisterLocalState(PrefRegistrySimple* registry) {
@@ -84,7 +84,7 @@ index fdd05fad32..5351b30d09 100644
    // Call outs to individual subsystems that register Local State (browser-wide)
    // prefs en masse. See RegisterProfilePrefs for per-profile prefs. Please
    // keep this list alphabetized.
-@@ -2050,6 +2053,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2112,6 +2115,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
                            const std::string& locale) {
    TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");
    // User prefs. Please keep this list alphabetized.
@@ -92,7 +92,7 @@ index fdd05fad32..5351b30d09 100644
    AccessibilityLabelsService::RegisterProfilePrefs(registry);
    registry->RegisterBooleanPref(prefs::kRendererAccessibilityEnabled, true);
    AccessibilityUIMessageHandler::RegisterProfilePrefs(registry);
-@@ -2135,6 +2139,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2197,6 +2201,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    personal_context::prefs::RegisterProfilePrefs(registry);
    privacy_sandbox::RegisterProfilePrefs(registry);
    Profile::RegisterProfilePrefs(registry);
@@ -103,7 +103,7 @@ index fdd05fad32..5351b30d09 100644
    ProfileImpl::RegisterProfilePrefs(registry);
    ProfileNetworkContextService::RegisterProfilePrefs(registry);
    custom_handlers::ProtocolHandlerRegistry::RegisterProfilePrefs(registry);
-@@ -2271,6 +2279,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2333,6 +2341,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    ThemeColorPickerHandler::RegisterProfilePrefs(registry);
    NewTabPageUI::RegisterProfilePrefs(registry);
    MostVisitedPrefObserver::RegisterProfilePrefs(registry);
@@ -115,19 +115,19 @@ index fdd05fad32..5351b30d09 100644
  #else
    // Registered here because it is still accessed on Android (which doesn't use
 diff --git i/chrome/browser/preloading/prefetch/search_prefetch/BUILD.gn w/chrome/browser/preloading/prefetch/search_prefetch/BUILD.gn
-index 57e6082124..91e06044ad 100644
+index 7465be420b..faa530d259 100644
 --- i/chrome/browser/preloading/prefetch/search_prefetch/BUILD.gn
 +++ w/chrome/browser/preloading/prefetch/search_prefetch/BUILD.gn
-@@ -58,6 +58,7 @@ source_set("impl") {
-     "//chrome/browser/search_engines",
+@@ -59,6 +59,7 @@ source_set("impl") {
      "//components/embedder_support:user_agent",
      "//components/omnibox/browser",
+     "//components/universal_optout",
 +    "//navegador/browser/containers",  # navegador
    ]
  
    if (is_android) {
 diff --git i/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_service.cc w/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_service.cc
-index 5bd606c8e3..18a48f23dd 100644
+index cb69903bd1..987273d5fe 100644
 --- i/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_service.cc
 +++ w/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_service.cc
 @@ -4,6 +4,8 @@
@@ -153,7 +153,7 @@ index 5bd606c8e3..18a48f23dd 100644
  
    // Check for search terms before checking for any other eligibility reasons
 diff --git i/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_url_loader_interceptor.cc w/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_url_loader_interceptor.cc
-index fd19a4fbea..56e399c735 100644
+index 906371d3d4..716904b0f3 100644
 --- i/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_url_loader_interceptor.cc
 +++ w/chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_url_loader_interceptor.cc
 @@ -4,6 +4,8 @@
@@ -179,7 +179,7 @@ index fd19a4fbea..56e399c735 100644
    content::RenderFrameHost* main_frame = web_contents->GetPrimaryMainFrame();
    bool is_primary_main_frame_navigation =
 diff --git i/chrome/browser/renderer_context_menu/BUILD.gn w/chrome/browser/renderer_context_menu/BUILD.gn
-index fe5a6b11df..0f9142bf9e 100644
+index 691b776eb8..2ca83eb5ff 100644
 --- i/chrome/browser/renderer_context_menu/BUILD.gn
 +++ w/chrome/browser/renderer_context_menu/BUILD.gn
 @@ -78,6 +78,8 @@ source_set("impl") {
@@ -192,7 +192,7 @@ index fe5a6b11df..0f9142bf9e 100644
      "//base",
      "//base:i18n",
 diff --git i/chrome/browser/renderer_context_menu/render_view_context_menu.cc w/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 28b124adca..719a3f67bf 100644
+index 70d13eabe6..e7657280d4 100644
 --- i/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ w/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -4,6 +4,10 @@
@@ -206,7 +206,7 @@ index 28b124adca..719a3f67bf 100644
  #include <stddef.h>
  
  #include <algorithm>
-@@ -445,6 +449,134 @@ constexpr int IDC_SPELLCHECK_LANGUAGES_LAST =
+@@ -448,6 +452,134 @@ constexpr int IDC_SPELLCHECK_LANGUAGES_LAST =
  
  constexpr int kTabMenuIconSize = 16;
  
@@ -341,7 +341,7 @@ index 28b124adca..719a3f67bf 100644
  base::OnceCallback<void(RenderViewContextMenu*)>* GetMenuShownCallback() {
    static base::NoDestructor<base::OnceCallback<void(RenderViewContextMenu*)>>
        callback;
-@@ -1622,6 +1754,15 @@ void RenderViewContextMenu::InitMenu() {
+@@ -1661,6 +1793,15 @@ void RenderViewContextMenu::InitMenu() {
        AppendReadAnythingItem();
      }
    }
@@ -357,7 +357,7 @@ index 28b124adca..719a3f67bf 100644
  }
  
  Profile* RenderViewContextMenu::GetProfile() const {
-@@ -1694,6 +1835,12 @@ void RenderViewContextMenu::RecordUsedItem(int id) {
+@@ -1733,6 +1874,12 @@ void RenderViewContextMenu::RecordUsedItem(int id) {
    int enum_id =
        FindUMAEnumValueForCommand(id, UmaEnumIdLookupType::GeneralEnumId);
    if (enum_id == -1) {
@@ -370,7 +370,7 @@ index 28b124adca..719a3f67bf 100644
      NOTREACHED() << "Update UmaEnumForCommand(). Unhandled IDC: " << id;
    }
  
-@@ -2192,6 +2339,21 @@ void RenderViewContextMenu::AppendLinkItems() {
+@@ -2218,6 +2365,21 @@ void RenderViewContextMenu::AppendLinkItems() {
      }
  #endif  // !BUILDFLAG(IS_CHROMEOS)
  
@@ -391,12 +391,12 @@ index 28b124adca..719a3f67bf 100644
 +
      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
  
-     // Send-Tab-To-Self (user's other devices), link level.
+     // For links (without a text selection or valid image), the Glic smart
 diff --git i/chrome/browser/renderer_context_menu/render_view_context_menu.h w/chrome/browser/renderer_context_menu/render_view_context_menu.h
-index 545bcad552..6a6fcf45bb 100644
+index c306d7d723..64a406fc0f 100644
 --- i/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ w/chrome/browser/renderer_context_menu/render_view_context_menu.h
-@@ -558,6 +558,11 @@ class RenderViewContextMenu
+@@ -572,6 +572,11 @@ class RenderViewContextMenu
    GURL main_frame_url_;
  
    ui::SimpleMenuModel profile_link_submenu_model_;
@@ -409,7 +409,7 @@ index 545bcad552..6a6fcf45bb 100644
    bool multiple_profiles_open_;
  
 diff --git i/chrome/browser/resource_coordinator/BUILD.gn w/chrome/browser/resource_coordinator/BUILD.gn
-index 0132a2f474..6e3588bb56 100644
+index f324c915c4..d58e1686e6 100644
 --- i/chrome/browser/resource_coordinator/BUILD.gn
 +++ w/chrome/browser/resource_coordinator/BUILD.gn
 @@ -125,6 +125,7 @@ source_set("impl") {
@@ -421,7 +421,7 @@ index 0132a2f474..6e3588bb56 100644
        "//chrome/browser/sessions",
        "//chrome/browser/ui:browser_window_header",
 diff --git i/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc w/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
-index 6f872ee5a8..db1bf14595 100644
+index 3416296524..0ace011654 100644
 --- i/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
 +++ w/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
 @@ -43,6 +43,7 @@
@@ -448,10 +448,10 @@ index 6f872ee5a8..db1bf14595 100644
    UpdatePreDiscardResourceUsage(raw_null_contents, discard_reason,
                                  tab_memory_footprint_estimate);
 diff --git i/chrome/browser/sessions/BUILD.gn w/chrome/browser/sessions/BUILD.gn
-index f69c5d5ceb..bff0c6a3ae 100644
+index 632a2c262b..f7f01ddf56 100644
 --- i/chrome/browser/sessions/BUILD.gn
 +++ w/chrome/browser/sessions/BUILD.gn
-@@ -138,6 +138,7 @@ source_set("impl") {
+@@ -139,6 +139,7 @@ source_set("impl") {
      ]
  
      deps += [
@@ -460,7 +460,7 @@ index f69c5d5ceb..bff0c6a3ae 100644
        "//chrome/browser/content_settings:content_settings_factory",
        "//chrome/browser/devtools",
 diff --git i/chrome/browser/sessions/session_service_base.cc w/chrome/browser/sessions/session_service_base.cc
-index ee887add6a..e1995fbaba 100644
+index 59f610ada3..59c743c017 100644
 --- i/chrome/browser/sessions/session_service_base.cc
 +++ w/chrome/browser/sessions/session_service_base.cc
 @@ -59,6 +59,9 @@
@@ -498,7 +498,7 @@ index ee887add6a..e1995fbaba 100644
  
    // Record the association between the SessionStorageNamespaceHandle and the
    // tab.
-@@ -675,6 +696,26 @@ void SessionServiceBase::BuildCommandsForTab(
+@@ -676,6 +697,26 @@ void SessionServiceBase::BuildCommandsForTab(
          sessions::CreatePinnedStateCommand(session_id, true));
    }
  
@@ -526,7 +526,7 @@ index ee887add6a..e1995fbaba 100644
    content::SessionStorageNamespaceHandle* session_storage_namespace =
        tab->GetController().GetDefaultSessionStorageNamespace();
 diff --git i/chrome/browser/ui/browser_live_tab_context.cc w/chrome/browser/ui/browser_live_tab_context.cc
-index cc8786f0d1..de0f6b0a68 100644
+index cfca5cf128..92dc9fa846 100644
 --- i/chrome/browser/ui/browser_live_tab_context.cc
 +++ w/chrome/browser/ui/browser_live_tab_context.cc
 @@ -61,6 +61,9 @@
@@ -537,9 +537,9 @@ index cc8786f0d1..de0f6b0a68 100644
 +#include "navegador/browser/containers/fixos.h"
 +#include "navegador/browser/containers/titulos.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
- #include "ui/base/window_open_disposition.h"
  
-@@ -207,6 +210,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+ using content::NavigationController;
+@@ -206,6 +209,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
                &browser_.get())) {
      extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
    }
@@ -550,7 +550,7 @@ index cc8786f0d1..de0f6b0a68 100644
    return extra_data;
  }
 diff --git i/chrome/browser/ui/browser_tabrestore.cc w/chrome/browser/ui/browser_tabrestore.cc
-index f2a9542aea..430df95a1f 100644
+index f2a9542aea..f197e09b01 100644
 --- i/chrome/browser/ui/browser_tabrestore.cc
 +++ w/chrome/browser/ui/browser_tabrestore.cc
 @@ -37,6 +37,9 @@
@@ -586,6 +586,18 @@ index f2a9542aea..430df95a1f 100644
    send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
        web_contents.get(), extra_data);
  
+@@ -231,6 +241,11 @@ WebContents* AddRestoredTabImpl(std::unique_ptr<WebContents> web_contents,
+         // Cautiously apply only to Windows and MacOS, for now
+         // (https://crbug.com/40105184).
+         !from_session_restore;
++#elif BUILDFLAG(IS_LINUX)
++        // Norte: desde o Chromium 159, Activate() também mostra uma janela
++        // oculta. Deixe a restauração exibi-la depois de carregar a aba, ou
++        // a primeira ativação tenta focar uma página ainda sem renderer.
++        !from_session_restore || browser->GetWindow()->IsVisible();
+ #else
+         true;
+ #endif
 diff --git i/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn w/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
 index 7dbf9fb2fd..c7b159def3 100644
 --- i/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
@@ -599,7 +611,7 @@ index 7dbf9fb2fd..c7b159def3 100644
        "//chrome/browser/actor",
        "//chrome/browser/background",
 diff --git i/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc w/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-index 3c3aaff4f9..ec3fdfed1f 100644
+index f36f7bd328..ddcdb24577 100644
 --- i/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ w/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 @@ -4,6 +4,8 @@
@@ -611,7 +623,7 @@ index 3c3aaff4f9..ec3fdfed1f 100644
  #include "base/check_deref.h"
  #include "base/feature_list.h"
  #include "base/metrics/histogram_macros.h"
-@@ -549,6 +551,12 @@ content::PreloadingEligibility
+@@ -584,6 +586,12 @@ content::PreloadingEligibility
  BrowserWebContentsDelegate::IsPrerender2Supported(
      content::WebContents& web_contents,
      content::PreloadingTriggerType trigger_type) {
@@ -625,7 +637,7 @@ index 3c3aaff4f9..ec3fdfed1f 100644
        Profile::FromBrowserContext(web_contents.GetBrowserContext());
    return prefetch::IsSomePreloadingEnabled(*profile->GetPrefs());
 diff --git i/chrome/browser/ui/navigator/BUILD.gn w/chrome/browser/ui/navigator/BUILD.gn
-index 335b892348..865a614a93 100644
+index 29e1385322..cf3189d774 100644
 --- i/chrome/browser/ui/navigator/BUILD.gn
 +++ w/chrome/browser/ui/navigator/BUILD.gn
 @@ -87,6 +87,8 @@ source_set("impl") {
@@ -638,10 +650,10 @@ index 335b892348..865a614a93 100644
        "//chrome/browser/apps/link_capturing",
        "//chrome/browser/ui:browser_init_state",
 diff --git i/chrome/browser/ui/navigator/browser_navigator.cc w/chrome/browser/ui/navigator/browser_navigator.cc
-index d5d5691f0b..df7e5b067d 100644
+index 3dd21b8a25..4d82e360ea 100644
 --- i/chrome/browser/ui/navigator/browser_navigator.cc
 +++ w/chrome/browser/ui/navigator/browser_navigator.cc
-@@ -76,6 +76,8 @@
+@@ -78,6 +78,8 @@
  #include "content/public/browser/render_view_host.h"
  #include "content/public/browser/site_isolation_policy.h"
  #include "content/public/browser/web_contents.h"
@@ -650,7 +662,7 @@ index d5d5691f0b..df7e5b067d 100644
  #include "extensions/buildflags/buildflags.h"
  #include "third_party/blink/public/common/features_generated.h"
  #include "third_party/blink/public/common/permissions/permission_utils.h"
-@@ -575,10 +577,42 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
+@@ -580,10 +582,42 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
    // subsequent navigation is cross-process (i.e. cross-SiteInstance), then it
    // will stay in the same BrowsingInstance (creating frame proxies as needed)
    // preserving the requested opener relationship along the way.
@@ -696,14 +708,14 @@ index d5d5691f0b..df7e5b067d 100644
  
    WebContents::CreateParams create_params(
        params.browser->GetProfile(), initial_site_instance_for_new_contents);
-@@ -732,6 +766,20 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+@@ -740,6 +774,20 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
      return nullptr;
    }
  
 +  // navegador: Shift+clique num link (a página pede janela nova) abre a
 +  // prévia por cima da aba, como o Glance do Zen e o Peek do Arc. O "Abrir em
 +  // nova janela" do menu não é da página e segue abrindo a janela.
-+  if (params->disposition == WindowOpenDisposition::kNewWindow &&
++  if (params->disposition == ui::mojom::WindowOpenDisposition::kNewWindow &&
 +      params->is_renderer_initiated && !params->contents_to_insert &&
 +      !params->post_data && params->browser && params->source_contents &&
 +      ui::PageTransitionCoreTypeIs(params->transition,
@@ -718,10 +730,10 @@ index d5d5691f0b..df7e5b067d 100644
    // Block navigation requests when in locked fullscreen mode. We allow
    // navigation requests in the webapp when locked for OnTask (only relevant for
 diff --git i/chrome/browser/ui/tabs/BUILD.gn w/chrome/browser/ui/tabs/BUILD.gn
-index d747eb7206..0455357bfc 100644
+index ef685bab09..0ec729b9e2 100644
 --- i/chrome/browser/ui/tabs/BUILD.gn
 +++ w/chrome/browser/ui/tabs/BUILD.gn
-@@ -176,6 +176,8 @@ if (!is_android) {
+@@ -174,6 +174,8 @@ if (!is_android) {
      ]
  
      deps = [
@@ -730,7 +742,7 @@ index d747eb7206..0455357bfc 100644
        ":tab_menu",
        ":tab_model",
        ":tab_strip",
-@@ -324,6 +326,7 @@ if (!is_android) {
+@@ -320,6 +322,7 @@ if (!is_android) {
        ":tab_strip",
        ":tabs",
        "//chrome/app/vector_icons",
@@ -738,7 +750,7 @@ index d747eb7206..0455357bfc 100644
        "//chrome/browser/commerce",
        "//chrome/browser/feedback",
        "//chrome/browser/profiles:profile",
-@@ -388,6 +391,7 @@ if (!is_android) {
+@@ -384,6 +387,7 @@ if (!is_android) {
      ]
  
      deps = [
@@ -747,10 +759,10 @@ index d747eb7206..0455357bfc 100644
        ":tab_model",
        ":tab_strip",
 diff --git i/chrome/browser/ui/tabs/tab_menu_model.h w/chrome/browser/ui/tabs/tab_menu_model.h
-index f1cc0e7b16..0acc027738 100644
+index 4f56e951ba..ffe6b27120 100644
 --- i/chrome/browser/ui/tabs/tab_menu_model.h
 +++ w/chrome/browser/ui/tabs/tab_menu_model.h
-@@ -100,6 +100,10 @@ class TabMenuModel : public ui::SimpleMenuModel {
+@@ -103,6 +103,10 @@ class TabMenuModel : public ui::SimpleMenuModel {
    std::unique_ptr<ui::SimpleMenuModel>
        add_to_existing_comparison_table_submenu_;
    std::unique_ptr<ui::SimpleMenuModel> swap_with_split_submenu_;
@@ -758,14 +770,14 @@ index f1cc0e7b16..0acc027738 100644
 +  std::unique_ptr<ui::SimpleMenuModel> navegador_containers_submenu_;
 +  std::unique_ptr<ui::SimpleMenuModel> navegador_espacos_submenu_;
 +  std::unique_ptr<ui::SimpleMenuModel> navegador_fixar_submenu_;
-   std::unique_ptr<ui::SimpleMenuModel> split_layout_submenu_;
    std::unique_ptr<ui::SimpleMenuModel> arrange_split_view_submenu_;
    std::unique_ptr<ui::SimpleMenuModel> split_mute_submenu_;
+   std::unique_ptr<ui::SimpleMenuModel> glic_tab_sub_menu_model_;
 diff --git i/chrome/browser/ui/views/tabs/common/BUILD.gn w/chrome/browser/ui/views/tabs/common/BUILD.gn
-index 032f6ef564..327c88f578 100644
+index 29f96c03ef..9d06b5828b 100644
 --- i/chrome/browser/ui/views/tabs/common/BUILD.gn
 +++ w/chrome/browser/ui/views/tabs/common/BUILD.gn
-@@ -97,6 +97,9 @@ source_set("impl") {
+@@ -101,6 +101,9 @@ source_set("impl") {
    ]
  
    deps = [
@@ -776,7 +788,7 @@ index 032f6ef564..327c88f578 100644
      "//cc/paint",
      "//chrome/app/theme:theme_resources",
 diff --git i/chrome/browser/ui/views/tabs/common/tab_view.cc w/chrome/browser/ui/views/tabs/common/tab_view.cc
-index 7ad4897a75..7ef87cb21e 100644
+index a8339eda7c..635af8bf20 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_view.cc
 @@ -4,6 +4,10 @@
@@ -790,7 +802,7 @@ index 7ad4897a75..7ef87cb21e 100644
  #include <optional>
  #include <string>
  
-@@ -547,6 +551,11 @@ void TabView::Layout(PassKey) {
+@@ -585,6 +589,11 @@ void TabView::Layout(PassKey) {
  bool TabView::OnKeyPressed(const ui::KeyEvent& event) {
    CHECK(collection_node_);
  
@@ -799,10 +811,10 @@ index 7ad4897a75..7ef87cb21e 100644
 +    return false;
 +  }
 +
-   const views::LayoutOrientation layout_orientation =
-       orientation_ == TabStripOrientation::kVertical
-           ? views::LayoutOrientation::kVertical
-@@ -605,6 +614,10 @@ bool TabView::OnKeyPressed(const ui::KeyEvent& event) {
+ #if BUILDFLAG(IS_MAC)
+   if (event.key_code() == ui::VKEY_RETURN && event.IsControlDown()) {
+     ShowContextMenu(GetKeyboardContextMenuLocation(),
+@@ -651,6 +660,10 @@ bool TabView::OnKeyPressed(const ui::KeyEvent& event) {
  bool TabView::OnKeyReleased(const ui::KeyEvent& event) {
    CHECK(collection_node_);
  
@@ -813,7 +825,7 @@ index 7ad4897a75..7ef87cb21e 100644
    if (event.key_code() == ui::VKEY_SPACE && !selected_) {
      collection_node_->GetController()->SelectTab(GetTabInterface(),
                                                   GetGestureDetail(event));
-@@ -613,9 +626,35 @@ bool TabView::OnKeyReleased(const ui::KeyEvent& event) {
+@@ -659,9 +672,35 @@ bool TabView::OnKeyReleased(const ui::KeyEvent& event) {
    return false;
  }
  
@@ -832,7 +844,7 @@ index 7ad4897a75..7ef87cb21e 100644
 +  if (NavegadorCliqueDeRenomear(
 +          event, orientation_ == TabStripOrientation::kVertical && !pinned_ &&
 +                     title_->GetVisible() && GetTabInterface())) {
-+    UpdateHoverCard(nullptr, TabSlotController::HoverCardUpdateType::kEvent);
++    UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
 +    navegador::abas::EditarNoLugar(
 +        this, *title_, title_->GetText(),
 +        base::BindOnce(
@@ -849,7 +861,7 @@ index 7ad4897a75..7ef87cb21e 100644
    auto* controller = collection_node_->GetController();
    shift_pressed_on_mouse_down_ = event.IsShiftDown();
    RecordMousePressedInTab();
-@@ -667,6 +706,13 @@ bool TabView::OnMousePressed(const ui::MouseEvent& event) {
+@@ -713,6 +752,13 @@ bool TabView::OnMousePressed(const ui::MouseEvent& event) {
  void TabView::OnMouseReleased(const ui::MouseEvent& event) {
    CHECK(collection_node_);
  
@@ -863,7 +875,7 @@ index 7ad4897a75..7ef87cb21e 100644
    auto* controller = collection_node_->GetController();
    base::WeakPtr<TabView> self = weak_ptr_factory_.GetWeakPtr();
    if (event.IsOnlyMiddleMouseButton()) {
-@@ -837,7 +883,14 @@ void TabView::OnPaint(gfx::Canvas* canvas) {
+@@ -883,7 +929,14 @@ void TabView::OnPaint(gfx::Canvas* canvas) {
      return;
    }
  
@@ -879,7 +891,7 @@ index 7ad4897a75..7ef87cb21e 100644
    views::View::OnPaint(canvas);
  }
 diff --git i/chrome/browser/ui/views/tabs/shared/BUILD.gn w/chrome/browser/ui/views/tabs/shared/BUILD.gn
-index 4cb0824c4b..9b178fe442 100644
+index dc5cd1f7b6..eb707ff2b5 100644
 --- i/chrome/browser/ui/views/tabs/shared/BUILD.gn
 +++ w/chrome/browser/ui/views/tabs/shared/BUILD.gn
 @@ -37,6 +37,7 @@ source_set("impl") {
@@ -943,10 +955,10 @@ index 60489fb251..cc45dbdcca 100644
  
  #endif  // CHROME_BROWSER_UI_VIEWS_TABS_SHARED_NEW_TAB_BUTTON_MENU_MODEL_H_
 diff --git i/chrome/browser/ui/web_applications/BUILD.gn w/chrome/browser/ui/web_applications/BUILD.gn
-index 98f3a252a8..5fb1f8db98 100644
+index e30285918d..2706c76418 100644
 --- i/chrome/browser/ui/web_applications/BUILD.gn
 +++ w/chrome/browser/ui/web_applications/BUILD.gn
-@@ -176,10 +176,17 @@ source_set("impl") {
+@@ -198,10 +198,17 @@ source_set("impl") {
        "web_app_ui_manager_impl.cc",
        "web_app_ui_utils.cc",
        "webui_web_app_navigation_throttle.cc",
@@ -1020,7 +1032,7 @@ index 8949aa792b..c8c7093e04 100644
  
  #endif  // CHROME_BROWSER_UI_WEB_APPLICATIONS_WEB_APP_MENU_MODEL_H_
 diff --git i/chrome/browser/web_applications/BUILD.gn w/chrome/browser/web_applications/BUILD.gn
-index 7799e77862..d079f835ab 100644
+index 27ecd56699..a59e60444e 100644
 --- i/chrome/browser/web_applications/BUILD.gn
 +++ w/chrome/browser/web_applications/BUILD.gn
 @@ -592,6 +592,8 @@ source_set("web_applications") {
@@ -1033,7 +1045,7 @@ index 7799e77862..d079f835ab 100644
      "//components/webapps/common:mojo_bindings",
      "//components/webapps/isolated_web_apps",
 diff --git i/chrome/browser/web_applications/commands/fetch_manifest_and_install_command.cc w/chrome/browser/web_applications/commands/fetch_manifest_and_install_command.cc
-index a14ed7da4e..140ea5c2e0 100644
+index f3e078da27..c8bd18265f 100644
 --- i/chrome/browser/web_applications/commands/fetch_manifest_and_install_command.cc
 +++ w/chrome/browser/web_applications/commands/fetch_manifest_and_install_command.cc
 @@ -59,6 +59,7 @@
@@ -1041,10 +1053,10 @@ index a14ed7da4e..140ea5c2e0 100644
  #include "content/public/browser/web_contents_observer.h"
  #include "content/public/common/url_constants.h"
 +#include "navegador/browser/containers/containers.h"
+ #include "third_party/blink/public/common/manifest/manifest.h"
  #include "url/origin.h"
  
- #if BUILDFLAG(IS_CHROMEOS)
-@@ -722,6 +723,10 @@ void FetchManifestAndInstallCommand::OnInstallFinalizedMaybeReparentTab(
+@@ -725,6 +726,10 @@ void FetchManifestAndInstallCommand::OnInstallFinalizedMaybeReparentTab(
            ->GetPrefs(),
        app_id, install_surface_);
  
@@ -1083,7 +1095,7 @@ index d44d0186e9..2871b4a077 100644
        GetMutableDebugValue().EnsureList("allow_list_paths");
    for (const auto& path : allowlist) {
 diff --git i/components/permissions/permission_util.cc w/components/permissions/permission_util.cc
-index b47da08dde..72788af1b1 100644
+index ce4a6daa71..e61874ee51 100644
 --- i/components/permissions/permission_util.cc
 +++ w/components/permissions/permission_util.cc
 @@ -28,6 +28,8 @@
@@ -1095,7 +1107,7 @@ index b47da08dde..72788af1b1 100644
  #include "content/public/browser/web_contents.h"
  #include "content/public/common/content_features.h"
  #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
-@@ -686,6 +688,15 @@ bool PermissionUtil::IsPermissionBlockedInPartition(
+@@ -679,6 +681,15 @@ bool PermissionUtil::IsPermissionBlockedInPartition(
      case PermissionDelegationMode::kDoubleKeyed:
        return false;
      case PermissionDelegationMode::kUndelegated:
@@ -1291,10 +1303,10 @@ index 0e2177fdef..394552c97c 100644
    GetPrefetch(
        *prefetch_service, tentative_resource_request.url,
 diff --git i/content/browser/storage_partition_impl.cc w/content/browser/storage_partition_impl.cc
-index 969d2800a1..f8c5b51ea2 100644
+index 3255bca5c0..72fd2480c8 100644
 --- i/content/browser/storage_partition_impl.cc
 +++ w/content/browser/storage_partition_impl.cc
-@@ -1495,6 +1495,12 @@ void StoragePartitionImpl::Initialize(
+@@ -1505,6 +1505,12 @@ void StoragePartitionImpl::Initialize(
  
    platform_notification_context_ = new PlatformNotificationContextImpl(
        path, browser_context_, service_worker_context_);
@@ -1308,10 +1320,10 @@ index 969d2800a1..f8c5b51ea2 100644
  
    devtools_background_services_context_ =
 diff --git i/content/browser/web_contents/web_contents_impl.cc w/content/browser/web_contents/web_contents_impl.cc
-index a2638c29d4..cfa4894843 100644
+index cc09f29d95..d8f3f0a9a4 100644
 --- i/content/browser/web_contents/web_contents_impl.cc
 +++ w/content/browser/web_contents/web_contents_impl.cc
-@@ -5807,6 +5807,12 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -5862,6 +5862,12 @@ FrameTree* WebContentsImpl::CreateNewWindow(
        // as long as they preserve the guest's StoragePartition.
        site_instance =
            SiteInstance::CreateForGuest(GetBrowserContext(), partition_config);

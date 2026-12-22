@@ -1,8 +1,8 @@
 diff --git i/chrome/BUILD.gn w/chrome/BUILD.gn
-index 06bfcf5a90..42b7fa37ac 100644
+index f36d478df1..6234d8570f 100644
 --- i/chrome/BUILD.gn
 +++ w/chrome/BUILD.gn
-@@ -1651,6 +1651,7 @@ group("dependencies") {
+@@ -1667,6 +1667,7 @@ group("dependencies") {
      "//build:branding_buildflags",
      "//build:chromeos_buildflags",
      "//chrome/browser",
@@ -11,7 +11,7 @@ index 06bfcf5a90..42b7fa37ac 100644
      "//chrome/browser:shell_integration",
      "//chrome/browser/diagnostics",
 diff --git i/chrome/browser/ui/BUILD.gn w/chrome/browser/ui/BUILD.gn
-index a992579763..18d7732797 100644
+index 8efc130eb6..c480d08620 100644
 --- i/chrome/browser/ui/BUILD.gn
 +++ w/chrome/browser/ui/BUILD.gn
 @@ -238,6 +238,8 @@ if (!is_android) {
@@ -22,8 +22,8 @@ index a992579763..18d7732797 100644
 +      "//components/sessions",  # navegador
        "//chrome/app:generated_resources",
        "//chrome/browser/favicon",
-       "//chrome/browser/resource_coordinator:mojo_bindings",
-@@ -504,6 +506,7 @@ if (!is_android) {
+       "//chrome/browser/profiles:profile",
+@@ -488,6 +490,7 @@ if (!is_android) {
      public_deps = [ ":browser_tabrestore" ]
      deps = [
        ":browser_window_header",
@@ -31,7 +31,7 @@ index a992579763..18d7732797 100644
        ":tab_ui_helper",
        "//base",
        "//chrome/browser/apps/app_service",
-@@ -1515,6 +1518,10 @@ source_set("layout_constants") {
+@@ -1499,6 +1502,10 @@ source_set("layout_constants") {
    sources = [
      "layout_constants.cc",
      "layout_constants.h",
@@ -42,7 +42,7 @@ index a992579763..18d7732797 100644
    ]
  
    public_deps = [ "//ui/gfx/geometry" ]
-@@ -1633,6 +1640,7 @@ if (!is_android) {
+@@ -1617,6 +1624,7 @@ if (!is_android) {
      sources = [ "browser_tab_strip_model_delegate.cc" ]
      public_deps = [ ":browser_tab_strip" ]
      deps = [

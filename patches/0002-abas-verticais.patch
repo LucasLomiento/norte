@@ -1,5 +1,5 @@
 diff --git i/chrome/browser/chrome_content_browser_client_navigation_throttles.cc w/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index 1dc3fdf54f..ce61380b70 100644
+index ff67d9b69d..6278d8e754 100644
 --- i/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ w/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -81,6 +81,8 @@
@@ -11,7 +11,7 @@ index 1dc3fdf54f..ce61380b70 100644
  #include "pdf/buildflags.h"
  #include "services/network/public/mojom/referrer_policy.mojom.h"
  #include "third_party/blink/public/common/features.h"
-@@ -300,6 +302,9 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -309,6 +311,9 @@ void CreateAndAddChromeThrottlesForNavigation(
      // NavigationThrottleRegistry::AddThrottle().
      page_load_metrics::MetricsNavigationThrottle::CreateAndAdd(registry);
  
@@ -21,7 +21,7 @@ index 1dc3fdf54f..ce61380b70 100644
      // Appends the X-Geo header to the navigation request if needed.
      if (auto throttle =
              GeolocationNavigationThrottle::MaybeCreateThrottleFor(registry)) {
-@@ -408,7 +413,11 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -417,7 +422,11 @@ void CreateAndAddChromeThrottlesForNavigation(
    if (auto* throttle_manager =
            subresource_filter::ContentSubresourceFilterThrottleManager::
                FromNavigationHandle(handle)) {
@@ -35,10 +35,10 @@ index 1dc3fdf54f..ce61380b70 100644
  
    LookalikeUrlNavigationThrottle::MaybeCreateAndAdd(registry);
 diff --git i/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts w/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-index b2aaf8dca5..2c62509534 100644
+index 8755288ddf..d56b8eb2d7 100644
 --- i/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
 +++ w/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
-@@ -11,8 +11,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -10,8 +10,10 @@ export function getHtml(this: SettingsAppearancePageElement) {
    return html`<!--_html_template_start_-->
  <settings-section page-title="$i18n{appearancePageTitle}">
    <div route-path="default">
@@ -51,7 +51,7 @@ index b2aaf8dca5..2c62509534 100644
        <cr-link-row id="openTheme" class="first"
            ?hidden="${!this.pageVisibility_.setTheme}" label="$i18n{themes}"
            sub-label="${this.themeSublabel_}" @click="${this.onThemeClick_}"
-@@ -161,7 +163,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -160,7 +162,8 @@ export function getHtml(this: SettingsAppearancePageElement) {
  </if>
  
  
@@ -61,7 +61,7 @@ index b2aaf8dca5..2c62509534 100644
        <div class="flex cr-padded-text" aria-hidden="true">
          $i18n{tabStripPosition}
        </div>
-@@ -174,7 +177,9 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -173,7 +176,9 @@ export function getHtml(this: SettingsAppearancePageElement) {
      <div class="list-frame indented-toggles"
          ?hidden="${!this.verticalTabsEnabledPref_?.value}">
        ${this.showVerticalTabsExpandOnHoverSetting_() ? html`
@@ -72,7 +72,7 @@ index b2aaf8dca5..2c62509534 100644
              pref-key="vertical_tabs.expand_on_hover"
              label="$i18n{showVerticalTabsExpandOnHover}">
          </settings-toggle-button>
-@@ -214,15 +219,17 @@ export function getHtml(this: SettingsAppearancePageElement) {
+@@ -213,15 +218,17 @@ export function getHtml(this: SettingsAppearancePageElement) {
      `}
  
  
@@ -94,10 +94,10 @@ index b2aaf8dca5..2c62509534 100644
  
      ${this.showCtrlTabMru_ ? html`
 diff --git i/chrome/browser/ui/tabs/split_tab_menu_model.cc w/chrome/browser/ui/tabs/split_tab_menu_model.cc
-index f994e8162e..389aa608b3 100644
+index dec4bf8a82..4a562d945a 100644
 --- i/chrome/browser/ui/tabs/split_tab_menu_model.cc
 +++ w/chrome/browser/ui/tabs/split_tab_menu_model.cc
-@@ -34,6 +34,9 @@
+@@ -33,6 +33,9 @@
  #include "components/tabs/public/tab_interface.h"
  #include "components/vector_icons/vector_icons.h"
  #include "content/public/browser/web_contents.h"
@@ -107,7 +107,7 @@ index f994e8162e..389aa608b3 100644
  #include "ui/base/interaction/element_identifier.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/models/image_model.h"
-@@ -66,6 +69,22 @@ SplitTabMenuModel::CommandId GetCommandIdEnum(int command_id) {
+@@ -65,6 +68,22 @@ SplitTabMenuModel::CommandId GetCommandIdEnum(int command_id) {
        command_id - ExistingBaseSubMenuModel::kMinSplitTabMenuModelCommandId);
  }
  
@@ -130,10 +130,10 @@ index f994e8162e..389aa608b3 100644
  std::string_view GetMetricsSuffixForCommand(
      SplitTabMenuModel::CommandId command_id) {
    // These strings are persisted to logs. Entries should not be changed.
-@@ -119,6 +138,11 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
+@@ -118,6 +137,11 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
        tab_strip_model_(tab_strip_model),
        menu_source_(menu_source),
-       split_tab_index_(split_tab_index) {
+       split_tab_(split_tab) {
 +  // navegador: com 3 ou 4 abas (navegador/browser/divisao) não há "a da
 +  // esquerda" e "a da direita": tirar a aba do painel e os arranjos prontos.
 +  // O menu do botão da barra é criado uma vez só, antes de haver divisão:
@@ -142,11 +142,11 @@ index f994e8162e..389aa608b3 100644
    AddItemWithStringIdAndIcon(
        GetCommandIdInt(CommandId::kExitSplit), IDS_SPLIT_TAB_SEPARATE_VIEWS,
        ui::ImageModel::FromVectorIcon(
-@@ -140,10 +164,20 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
+@@ -139,10 +163,20 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
          GetIndexOfCommandId(GetCommandIdInt(CommandId::kCloseSpecifiedTab))
              .value(),
          kCloseMenuItem);
-+    if (split_tab_index_.has_value()) {
++    if (split_tab_.Get()) {
 +      AddItemWithIcon(
 +          kNavegadorTirar, u"Tirar esta aba da divisão",
 +          NavegadorIcone(navegador::icones_menu::kSquareArrowOutUpRightIcon));
@@ -155,7 +155,7 @@ index f994e8162e..389aa608b3 100644
               menu_source == MenuSource::kToolbarButton) {
      AddItem(GetCommandIdInt(CommandId::kCloseStartTab), std::u16string());
      AddItem(GetCommandIdInt(CommandId::kCloseEndTab), std::u16string());
-+    if (split_tab_index_.has_value()) {
++    if (split_tab_.Get()) {
 +      AddItemWithIcon(
 +          kNavegadorTirar, u"Tirar esta aba da divisão",
 +          NavegadorIcone(navegador::icones_menu::kSquareArrowOutUpRightIcon));
@@ -163,7 +163,7 @@ index f994e8162e..389aa608b3 100644
      AddSeparator(ui::MenuSeparatorType::NORMAL_SEPARATOR);
  
      SetElementIdentifierAt(
-@@ -156,6 +190,15 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
+@@ -155,6 +189,15 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
      NOTREACHED() << "Unknown close menu item option";
    }
  
@@ -176,16 +176,16 @@ index f994e8162e..389aa608b3 100644
 +  AddItemWithIcon(kNavegadorIgualar, u"Igualar os tamanhos",
 +                  NavegadorIcone(navegador::icones_menu::kEqualIcon));
 +
-   if (base::FeatureList::IsEnabled(tabs::kSplitViewHorizontal)) {
-     AddItem(GetCommandIdInt(CommandId::kToggleOrientation), std::u16string());
-     SetElementIdentifierAt(
-@@ -173,6 +216,13 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
+   AddItem(GetCommandIdInt(CommandId::kToggleOrientation), std::u16string());
+   SetElementIdentifierAt(
+       GetIndexOfCommandId(GetCommandIdInt(CommandId::kToggleOrientation))
+@@ -170,6 +213,13 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
        GetIndexOfCommandId(GetCommandIdInt(CommandId::kExitSplit)).value(),
        kExitSplitMenuItem);
  
 +  // navegador: a aba seguidora, quando se sabe qual metade (o menu da aba ou
 +  // o da própria metade).
-+  if (split_tab_index_.has_value()) {
++  if (split_tab_.Get()) {
 +    AddSeparator(ui::MenuSeparatorType::NORMAL_SEPARATOR);
 +    AddCheckItem(kNavegadorSeguidora, std::u16string());
 +  }
@@ -193,18 +193,25 @@ index f994e8162e..389aa608b3 100644
    // Only render feedback in the toolbar button menu.
    if (menu_source == MenuSource::kToolbarButton &&
        chrome::CanShowFeedback(tab_strip_model->profile())) {
-@@ -187,13 +237,52 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
+@@ -196,13 +246,59 @@ SplitTabMenuModel::SplitTabMenuModel(TabStripModel* tab_strip_model,
  
  SplitTabMenuModel::~SplitTabMenuModel() = default;
  
++tabs::TabInterface* SplitTabMenuModel::NavegadorAbaDaDivisao() const {
++  auto* aba = menu_source_ == MenuSource::kToolbarButton
++                  ? tab_strip_model_->GetActiveTab()
++                  : split_tab_.Get();
++  if (!aba || tab_strip_model_->GetIndexOfTab(aba) == TabStripModel::kNoTab ||
++      !aba->IsSplit()) {
++    return nullptr;
++  }
++  return aba;
++}
++
 +bool SplitTabMenuModel::NavegadorVarias() const {
-+  tabs::TabInterface* const tab =
-+      split_tab_index_.has_value() &&
-+              tab_strip_model_->ContainsIndex(*split_tab_index_)
-+          ? tab_strip_model_->GetTabAtIndex(*split_tab_index_)
-+          : tab_strip_model_->GetActiveTab();
-+  return tab && tab->IsSplit() &&
-+         tab_strip_model_->GetSplitData(*tab->GetSplit())->ListTabs().size() >
++  auto* aba = NavegadorAbaDaDivisao();
++  return aba &&
++         tab_strip_model_->GetSplitData(*aba->GetSplit())->ListTabs().size() >
 +             2u;
 +}
 +
@@ -213,7 +220,7 @@ index f994e8162e..389aa608b3 100644
 +    return NavegadorVarias();
 +  }
 +  if (command_id == kNavegadorSeguidora) {
-+    return true;
++    return NavegadorAbaDaDivisao() != nullptr;
 +  }
 +  switch (GetCommandIdEnum(command_id)) {
 +    case CommandId::kCloseStartTab:
@@ -246,7 +253,7 @@ index f994e8162e..389aa608b3 100644
    const CommandId id = GetCommandIdEnum(command_id);
  
    if (id == CommandId::kReversePosition) {
-@@ -220,6 +309,9 @@ std::u16string SplitTabMenuModel::GetLabelForCommandId(int command_id) const {
+@@ -229,6 +325,9 @@ std::u16string SplitTabMenuModel::GetLabelForCommandId(int command_id) const {
  }
  
  ui::ImageModel SplitTabMenuModel::GetIconForCommandId(int command_id) const {
@@ -256,33 +263,30 @@ index f994e8162e..389aa608b3 100644
    const split_tabs::SplitTabActiveLocation active_split_tab_location =
        split_tabs::GetLastActiveTabLocation(tab_strip_model_, GetSplitTabId());
  
-@@ -253,12 +345,60 @@ ui::ImageModel SplitTabMenuModel::GetIconForCommandId(int command_id) const {
+@@ -262,12 +361,57 @@ ui::ImageModel SplitTabMenuModel::GetIconForCommandId(int command_id) const {
                                          ui::SimpleMenuModel::kDefaultIconSize);
  }
  
 +bool SplitTabMenuModel::IsCommandIdChecked(int command_id) const {
-+  return command_id == kNavegadorSeguidora && split_tab_index_.has_value() &&
-+         navegador::seguidora::Ligada(
-+             tab_strip_model_->GetTabAtIndex(*split_tab_index_));
++  if (command_id != kNavegadorSeguidora) {
++    return false;
++  }
++  auto* aba = NavegadorAbaDaDivisao();
++  return aba && navegador::seguidora::Ligada(aba);
 +}
 +
  void SplitTabMenuModel::ExecuteCommand(int command_id, int event_flags) {
 +  if (command_id == kNavegadorSeguidora) {
-+    if (split_tab_index_.has_value()) {
-+      navegador::seguidora::Alternar(
-+          tab_strip_model_->GetTabAtIndex(*split_tab_index_));
++    if (auto* aba = NavegadorAbaDaDivisao()) {
++      navegador::seguidora::Alternar(aba);
 +    }
 +    return;
 +  }
 +  // navegador: os da divisão com 3 ou 4 abas. A aba pode ter saído da
 +  // divisão com o menu aberto.
 +  if (command_id >= kNavegadorTirar && command_id <= kNavegadorIgualar) {
-+    tabs::TabInterface* const aba =
-+        split_tab_index_.has_value() &&
-+                tab_strip_model_->ContainsIndex(*split_tab_index_)
-+            ? tab_strip_model_->GetTabAtIndex(*split_tab_index_)
-+            : tab_strip_model_->GetActiveTab();
-+    if (!aba || !aba->IsSplit()) {
++    auto* aba = NavegadorAbaDaDivisao();
++    if (!aba) {
 +      return;
 +    }
 +    switch (command_id) {
@@ -319,10 +323,10 @@ index f994e8162e..389aa608b3 100644
    switch (split_command_id) {
      case CommandId::kReversePosition:
 diff --git i/chrome/browser/ui/tabs/split_tab_menu_model.h w/chrome/browser/ui/tabs/split_tab_menu_model.h
-index 6d8db4344e..0e0868caf3 100644
+index 51a7e83841..d3ede4baa9 100644
 --- i/chrome/browser/ui/tabs/split_tab_menu_model.h
 +++ w/chrome/browser/ui/tabs/split_tab_menu_model.h
-@@ -75,9 +75,14 @@ class SplitTabMenuModel : public ui::SimpleMenuModel,
+@@ -81,9 +81,17 @@ class SplitTabMenuModel : public ui::SimpleMenuModel,
    bool IsItemForCommandIdDynamic(int command_id) const override;
    std::u16string GetLabelForCommandId(int command_id) const override;
    ui::ImageModel GetIconForCommandId(int command_id) const override;
@@ -331,6 +335,9 @@ index 6d8db4344e..0e0868caf3 100644
    void ExecuteCommand(int command_id, int event_flags) override;
  
   private:
++  // Só o botão da barra acompanha a aba ativa. Os menus da aba e do
++  // painel continuam ligados à aba de origem, mesmo quando ela muda de lugar.
++  tabs::TabInterface* NavegadorAbaDaDivisao() const;
 +  // navegador: a divisão (do painel ou a à vista) tem mais de duas abas.
 +  bool NavegadorVarias() const;
 +
@@ -338,7 +345,7 @@ index 6d8db4344e..0e0868caf3 100644
    split_tabs::SplitTabId GetSplitTabId() const;
    const gfx::VectorIcon& GetReversePositionIcon(
 diff --git i/chrome/browser/ui/tabs/tab_menu_model.cc w/chrome/browser/ui/tabs/tab_menu_model.cc
-index c89651404a..5c1d0563bc 100644
+index 001dffea4e..9c84b20a10 100644
 --- i/chrome/browser/ui/tabs/tab_menu_model.cc
 +++ w/chrome/browser/ui/tabs/tab_menu_model.cc
 @@ -4,6 +4,9 @@
@@ -351,7 +358,7 @@ index c89651404a..5c1d0563bc 100644
  #include <memory>
  #include <optional>
  
-@@ -341,14 +344,21 @@ void TabMenuModel::Build(int index) {
+@@ -341,14 +344,21 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
                                              : IDS_TAB_CXMENU_NEWTABTORIGHT);
    }
    SetElementIdentifierAt(GetItemCount() - 1, kAddNewTabAdjacentMenuItem);
@@ -362,10 +369,10 @@ index c89651404a..5c1d0563bc 100644
 +      ui::ImageModel::FromVectorIcon(kAddIcon, ui::kColorMenuIcon,
 +                                     ui::SimpleMenuModel::kDefaultIconSize));
  
-   if (!tab_strip_->GetSplitForTab(index).has_value()) {
+   if (!context_tab_ptr->IsSplit()) {
      if (tab_strip_->GetActiveTab()->IsSplit()) {
        swap_with_split_submenu_ =
-           std::make_unique<SplitTabSwapMenuModel>(tab_strip_, index);
+           std::make_unique<SplitTabSwapMenuModel>(tab_strip_, context_tab);
 -      AddSubMenuWithStringIdAndIcon(
 -          TabStripModel::CommandSwapWithActiveSplit,
 -          IDS_TAB_CXMENU_SWAP_WITH_ACTIVE_SPLIT, swap_with_split_submenu_.get(),
@@ -376,21 +383,24 @@ index c89651404a..5c1d0563bc 100644
            ui::ImageModel::FromVectorIcon(features::IsRoundedIconsEnabled()
                                               ? kSplitSceneIcon
                                               : kSplitSceneOldIcon,
-@@ -410,93 +420,34 @@ void TabMenuModel::Build(int index) {
+@@ -384,102 +394,35 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
      SetElementIdentifierAt(GetItemCount() - 1, kArrangeSplitTabsMenuItem);
    }
  
 +  // navegador: os grupos são os espaços (navegador/browser/ui/espacos.h):
 +  // no lugar dos itens de grupo do Chromium, "Mover para o espaço". O id do
 +  // item é o do submenu de grupos, que o TabStripModel já aceita.
++  const int index = tab_strip_->GetIndexOfTab(context_tab_ptr);
 +  navegador_espacos_submenu_ =
 +      navegador::containers::CriarSubmenuDeEspacos(tab_strip_, index);
    if (tab_strip_->SupportsTabGroups() &&
 -      base::FeatureList::IsEnabled(features::kTabGroupsFocusing) &&
--      std::ranges::none_of(
--          indices, [&](int idx) { return tab_strip_->IsTabPinned(idx); })) {
+-      std::ranges::none_of(tabs, [](tabs::TabHandle tab) {
+-        tabs::TabInterface* t = tab.Get();
+-        return t && t->IsPinned();
+-      })) {
 -    if (std::optional<tab_groups::TabGroupId> group =
--            tab_strip_->GetCommonGroupForTabs(tab_handles)) {
+-            tab_strip_->GetCommonGroupForTabs(tabs)) {
 -      const bool is_focused = tab_strip_->GetFocusedGroup() == group;
 -      if (tab_strip_->IsEphemeralTabGroup(*group)) {
 -        const size_t group_tab_count =
@@ -412,10 +422,14 @@ index c89651404a..5c1d0563bc 100644
 -        }
 -      }
 -    } else if (base::FeatureList::IsEnabled(features::kNonGroupFocus) &&
--               tab_strip_->AreAllUngrouped(tab_handles)) {
+-               tab_strip_->AreAllUngrouped(tabs)) {
 -      AddItem(TabStripModel::CommandToggleFocusGroup,
 -              l10n_util::GetPluralStringFUTF16(IDS_TAB_CXMENU_FOCUS_TABS,
 -                                               num_tabs));
+-      const user_education::DisplayNewBadge show_badge =
+-          UserEducationService::MaybeShowNewBadge(tab_strip_->profile(),
+-                                                  features::kNonGroupFocus);
+-      SetIsNewFeatureAt(GetItemCount() - 1, show_badge);
 -    }
 -
 -    if (std::optional<size_t> focus_index =
@@ -430,11 +444,11 @@ index c89651404a..5c1d0563bc 100644
 -  }
 -
 -  if (ExistingTabGroupSubMenuModel::ShouldShowSubmenu(
--          tab_strip_, index, tab_menu_model_delegate_)) {
+-          tab_strip_, context_tab, tab_menu_model_delegate_)) {
 -    // Create submenu with existing groups
 -    add_to_existing_group_submenu_ =
 -        std::make_unique<ExistingTabGroupSubMenuModel>(
--            delegate(), tab_menu_model_delegate_, tab_strip_, index);
+-            delegate(), tab_menu_model_delegate_, tab_strip_, context_tab);
 +      navegador_espacos_submenu_->GetItemCount() > 0) {
      AddSubMenu(TabStripModel::CommandAddToExistingGroup,
 -               l10n_util::GetPluralStringFUTF16(IDS_TAB_CXMENU_ADD_TAB_TO_GROUP,
@@ -472,13 +486,16 @@ index c89651404a..5c1d0563bc 100644
 +                                       ui::SimpleMenuModel::kDefaultIconSize));
    }
 -
--  for (const auto& selection : indices) {
--    std::optional<tab_groups::TabGroupId> group =
--        tab_strip_->GetTabGroupForTab(selection);
--    if (group.has_value() && !tab_strip_->IsEphemeralTabGroup(group.value())) {
--      AddItemWithStringId(TabStripModel::CommandRemoveFromGroup,
--                          IDS_TAB_CXMENU_REMOVE_TAB_FROM_GROUP);
--      break;
+-  for (tabs::TabHandle tab : tabs) {
+-    tabs::TabInterface* t = tab.Get();
+-    if (t) {
+-      std::optional<tab_groups::TabGroupId> group = t->GetGroup();
+-      if (group.has_value() &&
+-          !tab_strip_->IsEphemeralTabGroup(group.value())) {
+-        AddItemWithStringId(TabStripModel::CommandRemoveFromGroup,
+-                            IDS_TAB_CXMENU_REMOVE_TAB_FROM_GROUP);
+-        break;
+-      }
 -    }
 +  // navegador: sites e pastas fixados do espaço (como o "Pin" do Zen). O id
 +  // é o do "Adicionar a grupo novo", que ficou sem uso.
@@ -495,7 +512,7 @@ index c89651404a..5c1d0563bc 100644
    }
  
    if (ExistingWindowSubMenuModel::ShouldShowSubmenu(tab_strip_->profile())) {
-@@ -531,17 +482,48 @@ void TabMenuModel::Build(int index) {
+@@ -514,17 +457,48 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
  
    AddSeparator(ui::NORMAL_SEPARATOR);
    AddItemWithStringId(TabStripModel::CommandReload, IDS_TAB_CXMENU_RELOAD);
@@ -514,7 +531,7 @@ index c89651404a..5c1d0563bc 100644
 +                                     ui::kColorMenuIcon,
 +                                     ui::SimpleMenuModel::kDefaultIconSize));
  
-   bool will_pin = tab_strip_->WillContextMenuPin(index);
+   bool will_pin = tab_strip_->WillContextMenuPin(context_tab);
 -  AddItemWithStringId(
 -      TabStripModel::CommandTogglePinned,
 -      will_pin ? IDS_TAB_CXMENU_PIN_TAB : IDS_TAB_CXMENU_UNPIN_TAB);
@@ -528,7 +545,7 @@ index c89651404a..5c1d0563bc 100644
 +    // navegador: aba fixada do Chromium = ladrilho dos favoritos (como no
 +    // Dia); "Fixar" é o "Fixar no espaço" acima.
 +    const std::optional<std::string> fixo =
-+        navegador::fixos::SiteDaAba(tab_strip_->GetWebContentsAt(index));
++        navegador::fixos::SiteDaAba(context_tab_ptr->GetContents());
 +    const bool favorito =
 +        fixo && navegador::fixos::EFavorito(tab_strip_->profile(), *fixo);
 +    AddItem(TabStripModel::CommandTogglePinned,
@@ -548,18 +565,29 @@ index c89651404a..5c1d0563bc 100644
      SetIconForCommandId(
          TabStripModel::CommandTogglePinned,
          ui::ImageModel::FromVectorIcon(
-@@ -614,7 +596,8 @@ void TabMenuModel::Build(int index) {
+@@ -554,7 +528,9 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
+       will_mute ? IDS_TAB_CXMENU_SOUND_MUTE_SITE
+                 : IDS_TAB_CXMENU_SOUND_UNMUTE_SITE,
+       num_mute_tabs);
+-  if (is_single_split) {
++  // Norte: o submenu do Chromium oferece só duas metades. Com três ou
++  // quatro painéis, use o comando normal, que já silencia a divisão toda.
++  if (is_single_split && num_mute_tabs == 2) {
+     split_mute_submenu_ = std::make_unique<SplitTabMuteMenuModel>(
+         tab_strip_, context_tab, *split);
+     AddSubMenu(TabStripModel::CommandToggleSiteMuted, mute_label,
+@@ -598,7 +574,8 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
      glic_displayed = true;
    }
  
 -  const bool display_read_later = tab_strip_->delegate()->SupportsReadLater();
 +  // navegador: sem a lista de leitura (saiu também do menu da página).
 +  const bool display_read_later = false;
-   const bool display_send_to_self = send_tab_to_self::ShouldDisplayEntryPoint(
-       tab_strip_->GetWebContentsAt(index));
+   const bool display_send_to_self =
+       send_tab_to_self::ShouldDisplayEntryPoint(context_tab_ptr->GetContents());
  
-@@ -647,32 +630,21 @@ void TabMenuModel::Build(int index) {
-     BuildSendTabToSelfItem(index, indices);
+@@ -631,32 +608,21 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
+     BuildSendTabToSelfItem(context_tab, tabs);
    }
  
 -  if (controller) {
@@ -605,7 +633,7 @@ index c89651404a..5c1d0563bc 100644
    }
  
    // Append extension items for the 'tab' context if the feature is enabled.
-@@ -700,6 +672,12 @@ void TabMenuModel::Build(int index) {
+@@ -684,6 +650,12 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
    // Separator Close Tab items
    AddSeparator(ui::NORMAL_SEPARATOR);
    AddItemWithStringId(TabStripModel::CommandCloseTab, IDS_TAB_CXMENU_CLOSETAB);
@@ -742,7 +770,7 @@ index 4eb92203f6..a0c7156964 100644
      collapse_action->SetEnabled(ShouldDisplayVerticalTabs());
    }
 diff --git i/chrome/browser/ui/toolbar/app_menu_model.cc w/chrome/browser/ui/toolbar/app_menu_model.cc
-index 49ef721d9e..4c6906365c 100644
+index 8a1d52f8b1..b728da2b2d 100644
 --- i/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ w/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -4,6 +4,8 @@
@@ -754,7 +782,7 @@ index 49ef721d9e..4c6906365c 100644
  #include <algorithm>
  #include <cmath>
  #include <memory>
-@@ -1075,26 +1077,7 @@ void ToolsMenuModel::Build(BrowserWindowInterface* browser) {
+@@ -1078,26 +1080,7 @@ void ToolsMenuModel::Build(BrowserWindowInterface* browser) {
        this, IDC_NAME_WINDOW, IDS_NAME_WINDOW,
        features::IsRoundedIconsEnabled() ? kWebAssetIcon : kNameWindowOldIcon);
  
@@ -782,7 +810,7 @@ index 49ef721d9e..4c6906365c 100644
  
    if (CustomizeChromePageHandler::IsSupported(
            NtpCustomBackgroundServiceFactory::GetForProfile(
-@@ -1297,6 +1280,15 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
+@@ -1300,6 +1283,15 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
    LogMenuMetrics(command_id);
  
    switch (command_id) {
@@ -798,7 +826,7 @@ index 49ef721d9e..4c6906365c 100644
      case IDC_SHOW_BOOKMARK_SIDE_PANEL:
      case IDC_SHOW_HISTORY_CLUSTERS_SIDE_PANEL:
      case IDC_SHOW_READING_MODE:
-@@ -2067,6 +2059,10 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
+@@ -2077,6 +2069,10 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
            IncognitoModePrefs::IncognitoModeType::kStandard);
      case kOtherDeviceTabsMenuPlaceholder:
        return base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu);
@@ -809,7 +837,7 @@ index 49ef721d9e..4c6906365c 100644
      default:
        return chrome::IsCommandEnabled(browser_, command_id);
    }
-@@ -2089,6 +2085,16 @@ bool AppMenuModel::GetAcceleratorForCommandId(
+@@ -2099,6 +2095,16 @@ bool AppMenuModel::GetAcceleratorForCommandId(
                                                   accelerator);
    }
  
@@ -826,7 +854,7 @@ index 49ef721d9e..4c6906365c 100644
    // Reading mode uses different command IDs for different ways of opening
    // it, so adjust to use the command ID for the keyboard shortcut to grab
    // the proper accelerator.
-@@ -2189,6 +2195,21 @@ void AppMenuModel::Build() {
+@@ -2199,6 +2205,21 @@ void AppMenuModel::Build() {
      }
    }
  
@@ -848,7 +876,7 @@ index 49ef721d9e..4c6906365c 100644
    AddSeparator(ui::NORMAL_SEPARATOR);
  
  #if !BUILDFLAG(IS_CHROMEOS)
-@@ -2235,6 +2256,12 @@ void AppMenuModel::Build() {
+@@ -2245,6 +2266,12 @@ void AppMenuModel::Build() {
      SetElementIdentifierAt(
          GetIndexOfCommandId(kRecentTabsMenuPlaceholder).value(),
          kHistoryMenuItem);
@@ -860,8 +888,8 @@ index 49ef721d9e..4c6906365c 100644
 +                        ui::SimpleMenuModel::kDefaultIconSize));
  
      if (base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu)) {
-       sub_menus_.push_back(std::make_unique<OtherDeviceTabsSubMenuModel>());
-@@ -2267,7 +2294,10 @@ void AppMenuModel::Build() {
+       sub_menus_.push_back(std::make_unique<OtherDeviceTabsSubMenuModel>(
+@@ -2279,7 +2306,10 @@ void AppMenuModel::Build() {
          kBookmarksMenuItem);
    }
  
@@ -874,10 +902,10 @@ index 49ef721d9e..4c6906365c 100644
      sub_menus_.push_back(std::move(saved_tab_groups_model));
      AddSubMenuWithStringIdAndVectorIcon(
 diff --git i/chrome/browser/ui/toolbar/app_menu_model.h w/chrome/browser/ui/toolbar/app_menu_model.h
-index 0278148c51..6a2730573e 100644
+index 0b1b4fc934..f8b3f83b9a 100644
 --- i/chrome/browser/ui/toolbar/app_menu_model.h
 +++ w/chrome/browser/ui/toolbar/app_menu_model.h
-@@ -285,6 +285,13 @@ class AppMenuModel : public ui::SimpleMenuModel,
+@@ -286,6 +286,13 @@ class AppMenuModel : public ui::SimpleMenuModel,
        IDC_SAVED_TAB_GROUPS_MENU;
    static constexpr int kMoreToolsMenuPlaceholder = IDC_MORE_TOOLS_MENU;
    static constexpr int kHelpMenuPlaceholder = IDC_HELP_MENU;
@@ -892,10 +920,10 @@ index 0278148c51..6a2730573e 100644
    // Number of menus within the app menu with an arbitrarily high (variable)
    // number of menu items. For example, the number of bookmarks menu items
 diff --git i/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc w/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc
-index 55ea8afb22..cb9a94df2b 100644
+index b6678604c1..eb33fdf85a 100644
 --- i/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc
 +++ w/chrome/browser/ui/views/app_menu/action_app_menu_manager.cc
-@@ -1120,37 +1120,7 @@ void ActionAppMenuManager::AddToolsAndActionsActions(
+@@ -1128,37 +1128,7 @@ void ActionAppMenuManager::AddToolsAndActionsActions(
  
                sub.AddAction(kActionNameWindow);
  
@@ -1002,18 +1030,18 @@ index 1c5647608d..59c2172102 100644
  
    if (chrome::CanOpenTaskManager()) {
 diff --git i/chrome/browser/ui/views/tabs/common/tab_strip_view.cc w/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 50da31fe97..529326c8b4 100644
+index 389a8bc29f..06aa70dee7 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-@@ -35,6 +35,7 @@
+@@ -42,6 +42,7 @@
  #include "components/tabs/public/tab_collection_types.h"
  #include "components/tabs/public/tab_group.h"
  #include "content/public/browser/navigation_controller.h"
 +#include "navegador/browser/ui/ativa_fora.h"
- #include "ui/base/metadata/metadata_impl_macros.h"
- #include "ui/compositor/layer.h"
- #include "ui/views/background.h"
-@@ -190,6 +191,13 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/accessibility/platform/assistive_tech.h"
+ #include "ui/accessibility/platform/ax_platform.h"
+@@ -256,6 +257,13 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
        views::ScrollView::ScrollWithLayers::kEnabled));
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
  

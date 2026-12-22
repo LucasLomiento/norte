@@ -72,7 +72,7 @@ user-round chrome/app/vector_icons/person_filled.icon
 contact components/vector_icons/person_text.icon
 user-cog chrome/app/vector_icons/manage_accounts.icon
 users chrome/app/vector_icons/group_custom.icon
-arrow-down chrome/app/vector_icons/arrow_downward.icon
+arrow-down components/vector_icons/arrow_downward.icon
 arrow-down chrome/app/vector_icons/arrow_downward_alt.icon
 arrow-up chrome/app/vector_icons/arrow_upward.icon
 chevron-down ui/views/vector_icons/arrow_drop_down.icon

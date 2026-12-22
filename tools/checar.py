@@ -45,7 +45,7 @@ def checar(entrada):
     if "-MF" in args:
         i = args.index("-MF")
         del args[i:i + 2]
-    args = [a for a in args if not a.startswith("-MD")]
+    args = [a for a in args if a not in ("-MD", "-MMD")]
     args.append("-fsyntax-only")
     r = subprocess.run(["nice", "-n", "19"] + args, cwd=entrada["directory"],
                        capture_output=True, text=True)
@@ -54,8 +54,13 @@ def checar(entrada):
 
 def main():
     cc = json.load(open(os.path.join(OUT, "compile_commands.json")))
-    por_arquivo = {os.path.normpath(os.path.join(e["directory"], e["file"])): e
-                   for e in cc}
+    por_arquivo = {}
+    for e in cc:
+        caminho = os.path.normpath(os.path.join(e["directory"], e["file"]))
+        # Um mesmo .cc pode ser usado no navegador e nas ferramentas do
+        # compilador. Prefira o alvo principal, que usa os módulos do chrome.
+        if caminho not in por_arquivo or " -o obj/" in e["command"]:
+            por_arquivo[caminho] = e
     alvos = sys.argv[1:] or arquivos_mudados()
     entradas = []
     for a in alvos:

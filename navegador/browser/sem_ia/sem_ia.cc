@@ -134,7 +134,11 @@ constexpr char kSemIA[] =
     // do histórico pelo que o agente de IA abriu e o motor de conversa do
     // Gemini Nano local.
     "BrowsingHistoryFilterByActor,"
-    "OnDeviceModelConversationBackend";
+    "OnDeviceModelConversationBackend,"
+    // Chromium 159. O Norte não oferece o preenchimento com IA nem o
+    // serviço Private Insights, inclusive o novo envio em segundo plano.
+    "AutofillPersonalizationAndTrustAutofillAiSurvey,"
+    "PrivateInsightsUploadTaskPipeline";
 
 // Ligadas por padrão: "<flag>" ou "<flag>:<parâmetro>/<valor>".
 //
@@ -215,6 +219,9 @@ constexpr const char* kLigadas[] = {
 // na partida (a lista de buscadores "voltando" de uma migração dá
 // NOTREACHED). Aqui saem só os que deram problema.
 constexpr const char* kDesligadas[] = {
+    // O experimento do 159 remove do histórico, ao abrir o perfil, os
+    // downloads concluídos há mais de 90 dias. Manter a escolha do usuário.
+    "RemoveOldDownloadsFromHistory",
     // A paleta escura nova do Chromium 157: as cores do Norte são calculadas em
     // cima da antiga.
     "ChromeDarkNeutrals26",

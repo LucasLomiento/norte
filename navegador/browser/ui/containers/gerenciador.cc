@@ -1,5 +1,6 @@
 #include "navegador/browser/ui/containers/gerenciador.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <utility>
@@ -50,14 +51,14 @@ namespace navegador::containers {
 namespace {
 
 // Ordem do rodízio de cores (clicar na bolinha passa pra próxima).
-constexpr const char* kPaleta[] = {"azul",    "turquesa", "verde",
-                                   "amarelo", "laranja",  "vermelho",
-                                   "rosa",    "roxo",     "cinza"};
+constexpr std::array kPaleta = {"azul",    "turquesa", "verde",
+                               "amarelo", "laranja",  "vermelho",
+                               "rosa",    "roxo",     "cinza"};
 
 const char* ProximaCor(const std::string& atual) {
-  for (size_t i = 0; i < std::size(kPaleta); ++i) {
+  for (size_t i = 0; i < kPaleta.size(); ++i) {
     if (atual == kPaleta[i]) {
-      return kPaleta[(i + 1) % std::size(kPaleta)];
+      return kPaleta[(i + 1) % kPaleta.size()];
     }
   }
   return kPaleta[0];
@@ -249,8 +250,8 @@ class PainelDeContainers : public views::View,
                               base::Unretained(this), c.id),
           u"Excluir e apagar os dados");
       confirmar->SetEnabledTextColors(ui::kColorSysError);
-      confirmar->SetBgColorIdOverride(ui::kColorSysErrorContainer);
-      confirmar->SetStrokeColorIdOverride(ui::kColorSysErrorContainer);
+      confirmar->SetBgColorOverride(ui::kColorSysErrorContainer);
+      confirmar->SetStrokeColorOverride(ui::kColorSysErrorContainer);
       confirmar->SetVisible(false);
       views::View* botao = linha->AddChildView(std::move(confirmar));
       linhas_.push_back({c.id, nome, lixeira, botao});

@@ -304,6 +304,8 @@ class LinhaDoSite : public BotaoArrastavel {
     icone_->SetImageSize(gfx::Size(16, 16));
     icone_->SetCanProcessEventsWithinSubtree(false);
     titulo_ = AddChildView(std::make_unique<views::Label>(NomeDoSite(site)));
+    // A camada da lateral e a prévia do arraste têm fundo transparente.
+    titulo_->SetSubpixelRenderingEnabled(false);
     titulo_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     titulo_->SetElideBehavior(gfx::ELIDE_TAIL);
     titulo_->SetFontList(gfx::FontList().DeriveWithSizeDelta(
@@ -451,6 +453,7 @@ class CabecalhoDaPasta : public BotaoArrastavel {
     icone_->SetCanProcessEventsWithinSubtree(false);
     nome_ = AddChildView(
         std::make_unique<views::Label>(base::UTF8ToUTF16(nome)));
+    nome_->SetSubpixelRenderingEnabled(false);
     nome_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     nome_->SetElideBehavior(gfx::ELIDE_TAIL);
     nome_->SetFontList(gfx::FontList().DeriveWithSizeDelta(
@@ -776,6 +779,7 @@ class Divisor : public views::View {
         base::BindRepeating(&espacos::FecharAbasDoEspaco,
                             base::Unretained(browser)),
         u"Limpar"));
+    limpar_->SetTextSubpixelRenderingEnabled(false);
     limpar_->SetTooltipText(u"Fechar as abas deste espaço (os fixados ficam)");
     limpar_->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 4)));
     limpar_->SetLabelStyle(views::style::STYLE_BODY_5);
@@ -2032,7 +2036,7 @@ class AreaDeFixos : public views::View,
   int altura_reservada_ = 0;
   views::ViewTracker linha_reservada_;
   bool ignorar_ate_soltar_ = false;
-  std::set<views::View*> bloco_;
+  std::set<raw_ptr<views::View>> bloco_;
   std::map<std::string, bool> destinos_;
   std::map<std::string, gfx::Point> posicoes_;
   base::OneShotTimer espera_pasta_;

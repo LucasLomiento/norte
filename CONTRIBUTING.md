@@ -50,6 +50,9 @@ Os patches são gerados, não editados à mão: mude a árvore do Chromium e rod
 
 ## Testar
 
+- Antes de atualizar o Chromium, baixe a nova tag no Git do Chromium e rode `python3 -I tools/conferir_chromium.py <versão> --diff`. O relatório mostra os trechos alterados perto das mudanças do Norte, compara experimentos e ensaia os patches em uma pasta temporária. [Veja o roteiro da migração para o Chromium 159](docs/testar-78.md).
+- Para verificar os dados do perfil, rode `python3 tools/testar_migracao.py <binário-antigo> <binário-novo>`. O teste cria o próprio perfil no Xvfb e abre cada versão duas vezes.
+- Para medir o ícone e testar a área de clique das **extensões**, rode `python3 tools/testar_extensoes.py --saida out/extensoes`. O teste carrega uma extensão local sem permissões.
 - **Sintaxe:** `python3 -I tools/checar.py` confere os `.cc` mudados sem esperar a compilação inteira. Precisa de `gn gen out/dev --export-compile-commands`.
 - **Compilar:** `tools/compilar.sh` compila o `out/dev` em prioridade baixa.
 - **Na sua sessão:** `tools/testar.sh abrir` abre o Norte compilado com um perfil de teste. Esse script usa o `hyprctl`, então só funciona no Hyprland.

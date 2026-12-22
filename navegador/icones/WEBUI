@@ -112,7 +112,6 @@ ui/webui/resources/cr_components/searchbox/icons/finance_cr23.svg chart-line
 ui/webui/resources/cr_components/searchbox/icons/history_cr23.svg rotate-ccw-clock
 ui/webui/resources/cr_components/searchbox/icons/incognito_cr23.svg hat-glasses
 ui/webui/resources/cr_components/searchbox/icons/mic.svg mic
-ui/webui/resources/cr_components/searchbox/icons/note.svg notebook-pen
 ui/webui/resources/cr_components/searchbox/icons/page_cr23.svg globe
 ui/webui/resources/cr_components/searchbox/icons/search_cr23.svg search
 ui/webui/resources/cr_components/searchbox/icons/share_cr23.svg share-2

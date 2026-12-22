@@ -1,8 +1,8 @@
 diff --git i/chrome/browser/profiles/profiles_state.cc w/chrome/browser/profiles/profiles_state.cc
-index 50c28686f1..0380706ef6 100644
+index 480939cf9e..32d612e563 100644
 --- i/chrome/browser/profiles/profiles_state.cc
 +++ w/chrome/browser/profiles/profiles_state.cc
-@@ -83,8 +83,10 @@ void RegisterPrefs(PrefRegistrySimple* registry) {
+@@ -117,8 +117,10 @@ void RegisterPrefs(PrefRegistrySimple* registry) {
    registry->RegisterBooleanPref(prefs::kBrowserGuestModeEnforced, false);
    registry->RegisterBooleanPref(prefs::kBrowserAddPersonEnabled, true);
    registry->RegisterBooleanPref(prefs::kForceBrowserSignin, false);

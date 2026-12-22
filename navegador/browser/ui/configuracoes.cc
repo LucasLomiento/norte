@@ -1,6 +1,7 @@
 #include "navegador/browser/ui/configuracoes.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -266,6 +267,8 @@ std::unique_ptr<views::Label> Titulo(std::u16string texto,
                                      int tamanho,
                                      gfx::Font::Weight peso) {
   auto titulo = std::make_unique<views::Label>(texto);
+  // A área rolável das configurações é transparente.
+  titulo->SetSubpixelRenderingEnabled(false);
   titulo->SetFontList(Fonte(tamanho, peso));
   titulo->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   return titulo;
@@ -300,6 +303,7 @@ END_METADATA
 std::unique_ptr<views::Label> Descricao(std::u16string texto,
                                         int largura = kLarguraDescricao) {
   auto descricao = std::make_unique<TextoDeDescricao>(texto);
+  descricao->SetSubpixelRenderingEnabled(false);
   descricao->SetFontList(Fonte(12, gfx::Font::Weight::NORMAL));
   descricao->SetMultiLine(true);
   descricao->SetHorizontalAlignment(gfx::ALIGN_LEFT);
@@ -382,6 +386,7 @@ class Deslizador : public views::View, public views::SliderListener {
     slider_->SetPreferredSize(gfx::Size(170, 28));
     slider_->GetViewAccessibility().SetName(nome);
     valor_ = AddChildView(std::make_unique<views::Label>());
+    valor_->SetSubpixelRenderingEnabled(false);
     valor_->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
     valor_->SetEnabledColor(ui::kColorLabelForegroundSecondary);
     valor_->SetPreferredSize(gfx::Size(56, 20));
@@ -992,7 +997,7 @@ std::unique_ptr<views::View> PaginaGeral(BrowserWindowInterface* browser) {
   // Vídeo em janelinha (PiP) sozinho ao sair da aba: a escolha é o padrão do
   // Chromium pra todos os sites (cada site ainda pode ter a dele).
   Cartao* midia = pagina->Secao(u"Mídia");
-  constexpr ContentSetting kEscolhasDoPip[] = {
+  static constexpr std::array kEscolhasDoPip = {
       CONTENT_SETTING_ASK, CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK};
   HostContentSettingsMap* sites =
       HostContentSettingsMapFactory::GetForProfile(perfil);
@@ -1009,10 +1014,13 @@ std::unique_ptr<views::View> PaginaGeral(BrowserWindowInterface* browser) {
               u"Vídeo em janelinha ao trocar de aba",
               base::BindRepeating(
                   [](Profile* perfil, size_t escolha) {
+                    if (escolha >= kEscolhasDoPip.size()) {
+                      return;
+                    }
                     HostContentSettingsMapFactory::GetForProfile(perfil)
                         ->SetDefaultContentSetting(
                             ContentSettingsType::AUTO_PICTURE_IN_PICTURE,
-                            kEscolhasDoPip[std::min<size_t>(escolha, 2)]);
+                            kEscolhasDoPip[escolha]);
                   },
                   perfil))));
 
@@ -1232,7 +1240,7 @@ std::unique_ptr<views::View> PaginaPrivacidade(
 // --- Memória -----------------------------------------------------------------
 
 // Prazos de "Guardar por", em dias (0 = sempre).
-constexpr int kPrazosDaMemoria[] = {30, 90, 180, 365, 0};
+constexpr std::array kPrazosDaMemoria = {30, 90, 180, 365, 0};
 
 std::u16string Tamanho(int64_t bytes) {
   if (bytes < 1024 * 1024) {
@@ -1299,7 +1307,7 @@ class PaginaDaMemoria : public views::View, public views::TextfieldController {
                         perfil_))));
     const int dias = prefs->GetInteger(espacos::kMemoriaDiasPref);
     size_t prazo = 1;
-    for (size_t i = 0; i < std::size(kPrazosDaMemoria); ++i) {
+    for (size_t i = 0; i < kPrazosDaMemoria.size(); ++i) {
       if (kPrazosDaMemoria[i] == dias) {
         prazo = i;
       }
@@ -1312,6 +1320,9 @@ class PaginaDaMemoria : public views::View, public views::TextfieldController {
                 u"Guardar por",
                 base::BindRepeating(
                     [](Profile* perfil, size_t escolha) {
+                      if (escolha >= kPrazosDaMemoria.size()) {
+                        return;
+                      }
                       perfil->GetPrefs()->SetInteger(
                           espacos::kMemoriaDiasPref,
                           kPrazosDaMemoria[escolha]);
@@ -1760,6 +1771,7 @@ class LinhaDoEspaco : public views::Button {
     rotulo->SetCanProcessEventsWithinSubtree(false);
     layout->SetFlexForView(rotulo, 1);
     auto* detalhe = AddChildView(std::make_unique<views::Label>(container));
+    detalhe->SetSubpixelRenderingEnabled(false);
     detalhe->SetEnabledColor(ui::kColorLabelForegroundSecondary);
     detalhe->SetCanProcessEventsWithinSubtree(false);
     AddChildView(std::make_unique<views::ImageView>(
@@ -1990,8 +2002,8 @@ class PaginaDeEspacos : public views::View,
         u"Excluir espaço…");
     excluir->SetEnabledTextColors(ui::kColorSysError);
     // Um vermelho leve, sem o contorno (que era azul).
-    excluir->SetBgColorIdOverride(ui::kColorSysErrorContainer);
-    excluir->SetStrokeColorIdOverride(ui::kColorSysErrorContainer);
+    excluir->SetBgColorOverride(ui::kColorSysErrorContainer);
+    excluir->SetStrokeColorOverride(ui::kColorSysErrorContainer);
     excluir->SetEnabled(espacos::PodeRemover(perfil_, id));
     perigo->AddChildView(std::move(excluir));
     Trocar(std::move(pagina));
@@ -2345,6 +2357,7 @@ END_METADATA
 // sem trocar.
 std::unique_ptr<views::View> Tecla(std::u16string texto) {
   auto tecla = std::make_unique<views::Label>(std::move(texto));
+  tecla->SetSubpixelRenderingEnabled(false);
   tecla->SetHorizontalAlignment(gfx::ALIGN_CENTER);
   tecla->SetEnabledColor(ui::kColorLabelForegroundSecondary);
   tecla->SetBackground(

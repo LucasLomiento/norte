@@ -169,9 +169,7 @@ def main():
             "import sys, testar_arrasto as a; a.testar(*sys.argv[1:])", binario,
             opcoes.saida.resolve() if opcoes.saida else ""],
             env=ambiente, cwd=t.FERRAMENTAS, stderr=subprocess.PIPE, text=True)
-        if resultado.returncode:
-            sys.stderr.write(resultado.stderr)
-            sys.exit(resultado.returncode)
+        t.conferir_resultado(resultado)
     print("OK no arraste normal e com movimento reduzido")
 
 

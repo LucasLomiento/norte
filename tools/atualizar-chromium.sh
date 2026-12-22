@@ -3,6 +3,7 @@
 # correções de segurança que só chegam a quem usa o Norte quando sai uma versão
 # nova dele. A issue "Chromium novo" do repositório avisa quando isso acontece.
 #
+#   python3 -I tools/conferir_chromium.py <versão> --diff   ensaio com uma tag local
 #   tools/atualizar-chromium.sh <versão>     prepara a árvore e reaplica os patches
 #   (resolver os conflitos que ele listar)
 #   tools/atualizar-chromium.sh --continuar  regenera os patches e mostra o que conferir

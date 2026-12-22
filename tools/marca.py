@@ -220,11 +220,13 @@ def palavras_pt(src):
 
         def na_traducao(m):
             nonlocal total
-            texto = TROCAS_PT.get(m.group(2), m.group(2))
             # Só o texto, fora das marcas (<ph name="..."/>).
-            pedacos = re.split(r"(<[^>]+>)", texto)
+            pedacos = re.split(r"(<[^>]+>)", m.group(2))
             novo = "".join(p if p.startswith("<") else aba_no_texto(p)
                            for p in pedacos)
+            # As chaves do menu já usam "abas". "Mostrar guias" deve virar
+            # "Mostrar a lateral" na primeira aplicação, inclusive com atalho.
+            novo = TROCAS_PT.get(novo, novo)
             if novo != m.group(2):
                 total += 1
             return m.group(1) + novo + m.group(3)

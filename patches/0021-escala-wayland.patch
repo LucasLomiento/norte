@@ -32,7 +32,7 @@ index 743e3bbc04..a79a708e48 100644
  
  }  // namespace viz
 diff --git i/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc w/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
-index 39719d236d..2998ed5221 100644
+index 351295e157..978e03ac21 100644
 --- i/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
 +++ w/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
 @@ -271,8 +271,11 @@ SkCanvas* WaylandCanvasSurface::GetCanvas() {

@@ -160,6 +160,10 @@ def conferir(reduzido):
 
     assert transicao(divisor, "click", 65, 115) == 3 * 35
     assert transicao(divisor, "click", 65, 115) == -3 * 35
+    # O realce do nome do espaço cria uma camada translúcida. Inclua o
+    # título realçado na verificação dos avisos de pintura do Chromium.
+    acao("click", 56, 24)
+    acao("key", "Escape")
     acao("move", 500, 450)
     for tecla, sentido in [("Left", -1), ("Right", 1)]:
         xs = acao("key", "ctrl+alt+" + tecla, medir=icone)
@@ -274,7 +278,7 @@ def processo(comando):
 
 
 @contextmanager
-def navegador(binario, modo, plataforma, inicio, *, configurar=None):
+def navegador(binario, modo, plataforma, inicio, *, configurar=None, opcoes=()):
     perfil = Path.home() / modo
     preparar(perfil, inicio, mostrar_na_borda=modo != "somente-atalho")
     if configurar:
@@ -293,6 +297,7 @@ def navegador(binario, modo, plataforma, inicio, *, configurar=None):
         comando.append("--force-device-scale-factor=1")
     if modo == "reduzido":
         comando.append("--force-prefers-reduced-motion")
+    comando.extend(opcoes)
     comando.append(inicio)
     with processo(comando) as norte:
         fim = time.monotonic() + 12
@@ -304,7 +309,7 @@ def navegador(binario, modo, plataforma, inicio, *, configurar=None):
                 raise RuntimeError("O Norte não abriu a página de teste")
             time.sleep(.1)
         time.sleep(.6)
-        yield
+        yield norte
         if plataforma == "x11":
             acao("key", "ctrl+shift+w")
         else:
@@ -332,6 +337,37 @@ def conferir_janela_pequena():
     assert tela(500, 318).getpixel((0, 0)) == FUNDO
 
 
+def conferir_menu_da_divisao(binario):
+    # Cada coluna tem a cor de fundo da página, com uma faixa entre duas
+    # vizinhas. Confirme a quantidade real antes de abrir o menu da aba.
+    def colunas():
+        faixa = tela(210, 561, 1050, 1).load()
+        return 1 + sum(faixa[x - 1, 0] != FUNDO and faixa[x, 0] == FUNDO
+                       for x in range(1, 1050))
+
+    with paginas() as inicio, navegador(
+            binario, "divisao", "x11", inicio,
+            opcoes=[inicio + "#" + str(i) for i in range(3)]) as norte:
+        y = 130 + divisor() + 23
+        for n in (2, 3, 4):
+            acao("key", "ctrl+1")
+            for i in range(1, n):
+                acao("click", 65, y + 35 * i, 1, "ctrl")
+            acao("key", "ctrl+alt+v", espera=.6)
+            assert colunas() == n, f"Não abriu {n} painéis"
+            # Na 158, só montar o submenu de som encerrava o navegador
+            # com mais de duas abas na divisão.
+            acao("click", 13, y, 3)
+            assert norte.poll() is None, f"O menu encerrou o Norte com {n} painéis"
+            assert tela(236, y + 10).getpixel((0, 0)) != FUNDO, "Menu não abriu"
+            acao("key", "Escape")
+            assert tela(236, y + 10).getpixel((0, 0)) == FUNDO, "Menu não fechou"
+            assert colunas() == n, "Abrir o menu alterou a divisão"
+            acao("key", "ctrl+alt+u", espera=.5)
+            assert colunas() == 1, "A divisão não foi desfeita"
+            print("OK menu com", n, "painéis", flush=True)
+
+
 def testar_x11(binario):
     for modo in ("normal", "reduzido", "somente-atalho", "compacto"):
         with paginas() as inicio, navegador(binario, modo, "x11", inicio):
@@ -347,6 +383,7 @@ def testar_x11(binario):
                 assert largura() > 100, "O atalho deixou de abrir a lateral"
             else:
                 conferir(modo == "reduzido")
+    conferir_menu_da_divisao(binario)
 
 
 def captura_wayland():
@@ -522,6 +559,17 @@ def testar_wayland(binario):
             testar_bordas(inicio)
 
 
+def conferir_resultado(resultado):
+    if resultado.returncode:
+        sys.stderr.write(resultado.stderr)
+        sys.exit(resultado.returncode)
+    # O Chromium promove alguns CHECKs a fatais só nas próximas versões.
+    # Enquanto isso a janela pode fechar com sucesso mesmo com o erro.
+    for linha in resultado.stderr.splitlines():
+        if "] Check failed:" in linha or ":FATAL:" in linha:
+            sys.exit(linha)
+
+
 def main():
     src = Path(os.getenv("NAVEGADOR_SRC", "~/Work/navegador-chromium/src"))
     parser = argparse.ArgumentParser(description=__doc__,
@@ -549,10 +597,8 @@ def main():
             "dbus-run-session", "--", sys.executable, "-c",
             f"import sys, testar_movimento as t; t.{teste}(sys.argv[1])", binario],
             env=ambiente, cwd=FERRAMENTAS, stderr=subprocess.PIPE, text=True)
-        if resultado.returncode:
-            sys.stderr.write(resultado.stderr)
-            sys.exit(resultado.returncode)
-    print("OK no Wayland" if args.wayland else "OK nos quatro modos do X11")
+        conferir_resultado(resultado)
+    print("OK no Wayland" if args.wayland else "OK nos quatro modos do X11 e nas divisões")
 
 
 if __name__ == "__main__":

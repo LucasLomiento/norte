@@ -1,8 +1,8 @@
 diff --git i/chrome/browser/chrome_browser_main.cc w/chrome/browser/chrome_browser_main.cc
-index 9aa6f338c7..7b9c3dcc0d 100644
+index 41b28743df..9cf4e53796 100644
 --- i/chrome/browser/chrome_browser_main.cc
 +++ w/chrome/browser/chrome_browser_main.cc
-@@ -132,6 +132,8 @@
+@@ -133,6 +133,8 @@
  #include "content/public/common/content_switches.h"
  #include "media/audio/audio_manager.h"
  #include "media/base/localized_strings.h"
@@ -11,7 +11,7 @@ index 9aa6f338c7..7b9c3dcc0d 100644
  #include "net/base/data_url.h"
  #include "net/base/module/net_module.h"
  #include "pdf/buildflags.h"
-@@ -1962,6 +1964,12 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
+@@ -1993,6 +1995,12 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
            switches::kDisableComponentUpdate)) {
      component_updater::RegisterComponentsForUpdate();
    }
@@ -25,10 +25,10 @@ index 9aa6f338c7..7b9c3dcc0d 100644
    // `profile` may be nullptr if the profile picker is shown.
    Profile* profile = profile_info.profile;
 diff --git i/chrome/browser/chrome_content_browser_client.cc w/chrome/browser/chrome_content_browser_client.cc
-index 565bd580ba..d8d3587ecf 100644
+index 1289aceab0..f153b74afb 100644
 --- i/chrome/browser/chrome_content_browser_client.cc
 +++ w/chrome/browser/chrome_content_browser_client.cc
-@@ -416,6 +416,7 @@
+@@ -420,6 +420,7 @@
  #include "media/mojo/buildflags.h"
  #include "media/mojo/mojom/speech_recognizer.mojom.h"
  #include "mojo/public/cpp/bindings/remote.h"
@@ -36,7 +36,7 @@ index 565bd580ba..d8d3587ecf 100644
  #include "net/base/data_url.h"
  #include "net/base/features.h"
  #include "net/base/url_util.h"
-@@ -4814,7 +4815,10 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+@@ -4841,7 +4842,10 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
        prefs::kAccessibilityTouchpadOverscrollHistoryNavigation);
  #endif
    web_prefs->force_dark_mode_enabled =
@@ -48,7 +48,7 @@ index 565bd580ba..d8d3587ecf 100644
  
  #if BUILDFLAG(IS_CHROMEOS)
    web_prefs->always_show_focus =
-@@ -5151,6 +5155,18 @@ bool ChromeContentBrowserClient::OverrideWebPreferencesAfterNavigation(
+@@ -5178,6 +5182,18 @@ bool ChromeContentBrowserClient::OverrideWebPreferencesAfterNavigation(
          web_contents, main_frame_site, web_prefs);
    }
  
@@ -68,10 +68,10 @@ index 565bd580ba..d8d3587ecf 100644
    const auto old_is_forced_colors_disabled =
        web_prefs->is_forced_colors_disabled;
 diff --git i/chrome/browser/component_updater/registration.cc w/chrome/browser/component_updater/registration.cc
-index 6a083ad696..d1f7a30cf9 100644
+index 78a34df1df..6b62106d48 100644
 --- i/chrome/browser/component_updater/registration.cc
 +++ w/chrome/browser/component_updater/registration.cc
-@@ -153,14 +153,14 @@ void RegisterComponentsForUpdate() {
+@@ -153,13 +153,13 @@ void RegisterComponentsForUpdate() {
    RegisterWidevineCdmComponent(cus);
  #endif  // BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
  
@@ -81,14 +81,13 @@ index 6a083ad696..d1f7a30cf9 100644
    RegisterOptimizationHintsComponent(cus);
    RegisterTrustTokenKeyCommitmentsComponentIfTrustTokensEnabled(cus);
    RegisterPrivateVerificationTokensComponentIfEnabled(cus);
-   RegisterPrivacySandboxAttestationsComponent(cus);
 -  RegisterActorSafetyListsComponent(cus, base::OnceClosure());
 +  // navegador: sem as listas de segurança do agente do Gemini (o Gemini não
 +  // existe aqui, e o componente baixava mesmo com ele desligado).
-   if (history_embeddings::IsHistoryEmbeddingsFeatureEnabled()) {
-     RegisterHistorySearchStringsComponent(cus);
-   }
-@@ -230,9 +230,9 @@ void RegisterComponentsForUpdate() {
+   RegisterSSLErrorAssistantComponent(cus);
+ 
+   RegisterIndigoComponent(cus);
+@@ -221,9 +221,9 @@ void RegisterComponentsForUpdate() {
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) ||
          // BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID)
  
@@ -127,12 +126,12 @@ index d080689fc1..4417fd3b10 100644
        prerender_web_contents,
        std::make_unique<PageSpecificContentSettingsDelegate>(
 diff --git i/chrome/browser/ui/tabs/tab_features.cc w/chrome/browser/ui/tabs/tab_features.cc
-index 5b0269fbf6..99e79f3a10 100644
+index aaef65951a..e73d57c8df 100644
 --- i/chrome/browser/ui/tabs/tab_features.cc
 +++ w/chrome/browser/ui/tabs/tab_features.cc
-@@ -4,6 +4,10 @@
+@@ -6,6 +6,10 @@
  
- #include "chrome/browser/ui/tabs/public/tab_features.h"
+ #include <stdint.h>
  
 +#include "navegador/browser/memoria/memoria.h"
 +#include "navegador/browser/ui/bloqueador.h"
@@ -141,7 +140,7 @@ index 5b0269fbf6..99e79f3a10 100644
  #include <memory>
  #include <optional>
  
-@@ -445,6 +449,9 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+@@ -448,6 +452,9 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
    }
  
    CreateSubresourceFilterWebContentsHelper(tab.GetContents());
@@ -151,7 +150,7 @@ index 5b0269fbf6..99e79f3a10 100644
  
    ChromeTranslateClient::CreateForWebContents(tab.GetContents());
  
-@@ -1521,6 +1528,9 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+@@ -1538,6 +1545,9 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
    }
  
    CreateSubresourceFilterWebContentsHelper(new_contents);
@@ -162,7 +161,7 @@ index 5b0269fbf6..99e79f3a10 100644
    ChromeTranslateClient::CreateForWebContents(new_contents);
  
 diff --git i/chrome/common/chrome_isolated_world_ids.h w/chrome/common/chrome_isolated_world_ids.h
-index 846e4777c4..dd7568ebc7 100644
+index a095f3c9f5..8d7ce449ef 100644
 --- i/chrome/common/chrome_isolated_world_ids.h
 +++ w/chrome/common/chrome_isolated_world_ids.h
 @@ -18,6 +18,9 @@ enum ChromeIsolatedWorldIDs {
@@ -173,8 +172,8 @@ index 846e4777c4..dd7568ebc7 100644
 +  // com a origem da página (blink::SetIsolatedWorldInfo, como o do DevTools).
 +  ISOLATED_WORLD_ID_NAVEGADOR,
  
- #if BUILDFLAG(IS_MAC)
-   // Isolated world ID for AppleScript.
+   // Isolated world ID for Autofill custom form control scripts.
+   ISOLATED_WORLD_ID_AUTOFILL_CUSTOM_FORM_CONTROLS,
 diff --git i/chrome/common/chrome_render_frame.mojom w/chrome/common/chrome_render_frame.mojom
 index de6e6c8d88..ad96930bb0 100644
 --- i/chrome/common/chrome_render_frame.mojom
@@ -200,10 +199,10 @@ index de6e6c8d88..ad96930bb0 100644
    // (if there indeed is an image at that location).
    RequestReloadImageForContextNode();
 diff --git i/chrome/renderer/chrome_content_renderer_client.cc w/chrome/renderer/chrome_content_renderer_client.cc
-index 792412915d..fcd2cddf45 100644
+index 52f120d73c..ea21cd35f1 100644
 --- i/chrome/renderer/chrome_content_renderer_client.cc
 +++ w/chrome/renderer/chrome_content_renderer_client.cc
-@@ -1489,6 +1489,11 @@ ChromeContentRendererClient::CreateSpeechRecognitionClient(
+@@ -1510,6 +1510,11 @@ ChromeContentRendererClient::CreateSpeechRecognitionClient(
  
  void ChromeContentRendererClient::RunScriptsAtDocumentStart(
      content::RenderFrame* render_frame) {
@@ -455,7 +454,7 @@ index 6f06ca507e..b1fe95fddf 100644
    blink::AssociatedInterfaceRegistry associated_interfaces_;
  };
 diff --git i/components/page_info/page_info.cc w/components/page_info/page_info.cc
-index dc31f82b9b..b0ddab8bc7 100644
+index 929a3b29ee..2784dd31f3 100644
 --- i/components/page_info/page_info.cc
 +++ w/components/page_info/page_info.cc
 @@ -1454,7 +1454,10 @@ bool PageInfo::ShouldShowPermission(
@@ -692,7 +691,7 @@ index 6d4fc7fb03..27d081d3cb 100644
    UnindexedRulesetInfo queued_unindexed_ruleset_info_;
    bool is_initialized_;
 diff --git i/third_party/blink/public/web/web_document.h w/third_party/blink/public/web/web_document.h
-index 8358cd0127..3f9b409bf9 100644
+index dfb05059d0..bc53500d52 100644
 --- i/third_party/blink/public/web/web_document.h
 +++ w/third_party/blink/public/web/web_document.h
 @@ -155,6 +155,14 @@ class BLINK_EXPORT WebDocument : public WebNode {
@@ -711,10 +710,19 @@ index 8358cd0127..3f9b409bf9 100644
    // InsertStyleSheet().
    void RemoveInsertedStyleSheet(const WebStyleSheetKey&,
 diff --git i/third_party/blink/renderer/core/exported/web_document.cc w/third_party/blink/renderer/core/exported/web_document.cc
-index 87daa9ddae..e333fc2d60 100644
+index 088e68a775..0fc64ecff6 100644
 --- i/third_party/blink/renderer/core/exported/web_document.cc
 +++ w/third_party/blink/renderer/core/exported/web_document.cc
-@@ -46,6 +46,8 @@
+@@ -30,6 +30,8 @@
+ 
+ #include "third_party/blink/public/web/web_document.h"
+ 
++#include <array>
++
+ #include "base/containers/to_vector.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/unguessable_token.h"
+@@ -46,6 +48,8 @@
  #include "third_party/blink/public/web/web_form_element.h"
  #include "third_party/blink/renderer/core/accessibility/ax_object_cache.h"
  #include "third_party/blink/renderer/core/css/css_selector_watch.h"
@@ -723,7 +731,7 @@ index 87daa9ddae..e333fc2d60 100644
  #include "third_party/blink/renderer/core/css/style_engine.h"
  #include "third_party/blink/renderer/core/css/style_sheet_contents.h"
  #include "third_party/blink/renderer/core/dom/document.h"
-@@ -57,6 +59,7 @@
+@@ -57,6 +61,7 @@
  #include "third_party/blink/renderer/core/editing/ephemeral_range.h"
  #include "third_party/blink/renderer/core/editing/iterators/text_iterator.h"
  #include "third_party/blink/renderer/core/execution_context/execution_context.h"
@@ -731,7 +739,7 @@ index 87daa9ddae..e333fc2d60 100644
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/visual_viewport.h"
  #include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
-@@ -76,10 +79,13 @@
+@@ -76,10 +81,13 @@
  #include "third_party/blink/renderer/core/script_tools/script_tool_types.h"
  #include "third_party/blink/renderer/core/speculation_rules/document_speculation_rules.h"
  #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
@@ -745,7 +753,7 @@ index 87daa9ddae..e333fc2d60 100644
  #include "ui/accessibility/ax_mode.h"
  
  namespace {
-@@ -301,6 +307,38 @@ WebStyleSheetKey WebDocument::InsertStyleSheet(
+@@ -301,6 +309,38 @@ WebStyleSheetKey WebDocument::InsertStyleSheet(
    return injection_key;
  }
  
@@ -758,7 +766,7 @@ index 87daa9ddae..e333fc2d60 100644
 +  DCHECK(document);
 +  struct Guardada {
 +    String texto;
-+    Persistent<StyleSheetContents> folhas[2];
++    std::array<Persistent<StyleSheetContents>, 2> folhas;
 +  };
 +  DEFINE_STATIC_LOCAL(Guardada, guardada, ());
 +  const String texto = source_code;

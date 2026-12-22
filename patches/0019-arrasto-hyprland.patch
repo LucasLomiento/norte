@@ -1,5 +1,5 @@
 diff --git i/ui/ozone/platform/wayland/host/wayland_data_drag_controller.cc w/ui/ozone/platform/wayland/host/wayland_data_drag_controller.cc
-index 638df075e9..64f5c83ec8 100644
+index 571bce365d..0c9d3790d9 100644
 --- i/ui/ozone/platform/wayland/host/wayland_data_drag_controller.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_data_drag_controller.cc
 @@ -8,6 +8,7 @@
@@ -10,7 +10,7 @@ index 638df075e9..64f5c83ec8 100644
  #include <memory>
  
  #include "base/check.h"
-@@ -376,6 +377,10 @@ void WaylandDataDragController::OnDragSurfaceFrame(void* data,
+@@ -377,6 +378,10 @@ void WaylandDataDragController::OnDragSurfaceFrame(void* data,
    self->DrawIconInternal();
    self->icon_frame_callback_.reset();
    self->connection_->Flush();
@@ -21,7 +21,23 @@ index 638df075e9..64f5c83ec8 100644
  }
  
  SkBitmap WaylandDataDragController::GetIconBitmap() {
-@@ -566,6 +571,10 @@ void WaylandDataDragController::OnDragLeave(base::TimeTicks timestamp) {
+@@ -556,17 +561,22 @@ void WaylandDataDragController::OnDragLeave(base::TimeTicks timestamp) {
+     CancelDataFetchingIfNeeded();
+   }
+ 
+-  if (!window_) {
+-    return;
++  if (window_) {
++    window_->OnDragLeave();
++    window_ = nullptr;
+   }
+ 
+-  window_->OnDragLeave();
+-  window_ = nullptr;
++  // Norte: OnWindowRemoved pode ter limpado a janela antes do leave.
++  // A oferta ainda pertence a este arraste e deve ser liberada mesmo assim.
+   data_offer_.reset();
+ }
  
  void WaylandDataDragController::OnDragDrop(base::TimeTicks timestamp) {
    VLOG(1) << __FUNCTION__ << " window=" << !!window_;
@@ -32,7 +48,7 @@ index 638df075e9..64f5c83ec8 100644
    if (!window_) {
      return;
    }
-@@ -591,6 +600,42 @@ void WaylandDataDragController::OnDataSourceFinish(WaylandDataSource* source,
+@@ -592,6 +602,42 @@ void WaylandDataDragController::OnDataSourceFinish(WaylandDataSource* source,
            << " origin=" << !!origin_window_
            << " nested_dispatcher=" << !!nested_dispatcher_;
  
@@ -75,7 +91,7 @@ index 638df075e9..64f5c83ec8 100644
    // HandleDragEnd below is likely no-op, though is called to protect against
    // buggy/malicious compositors, where no prior dnd_drop_performed was
    // received, for example. In which case, it could result in UI hangs where
-@@ -605,6 +650,7 @@ void WaylandDataDragController::OnDataSourceDropPerformed(
+@@ -606,6 +652,7 @@ void WaylandDataDragController::OnDataSourceDropPerformed(
      WaylandDataSource* source,
      base::TimeTicks timestamp) {
    CHECK_EQ(data_source_.get(), source);
@@ -83,7 +99,7 @@ index 638df075e9..64f5c83ec8 100644
    VLOG(1) << __FUNCTION__ << " window=" << !!window_
            << " origin=" << !!origin_window_
            << " nested_dispatcher=" << !!nested_dispatcher_;
-@@ -859,9 +905,43 @@ void WaylandDataDragController::Reset() {
+@@ -860,9 +907,43 @@ void WaylandDataDragController::Reset() {
    offered_exchange_data_provider_.reset();
    data_device_->ResetDragDelegate();
    has_received_enter_ = false;
@@ -196,7 +212,7 @@ index 35c53edca9..ae96fd9aa8 100644
    std::unique_ptr<WaylandDataSource> data_source_;
  
 diff --git i/ui/ozone/platform/wayland/host/wayland_data_drag_controller_unittest.cc w/ui/ozone/platform/wayland/host/wayland_data_drag_controller_unittest.cc
-index 57e9366575..b7cce91dfc 100644
+index 57e9366575..8562396717 100644
 --- i/ui/ozone/platform/wayland/host/wayland_data_drag_controller_unittest.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_data_drag_controller_unittest.cc
 @@ -9,6 +9,7 @@
@@ -216,7 +232,60 @@ index 57e9366575..b7cce91dfc 100644
  #include "ui/gfx/native_ui_types.h"
  #include "ui/ozone/platform/wayland/host/wayland_connection.h"
  #include "ui/ozone/platform/wayland/host/wayland_cursor_position.h"
-@@ -1608,6 +1611,196 @@ TEST_P(WaylandDataDragControllerTest, OutgoingSessionWithoutDndFinished) {
+@@ -170,6 +173,10 @@ class WaylandDataDragControllerTest : public WaylandDragDropTest {
+     return connection_->data_drag_controller()->state_;
+   }
+ 
++  bool has_data_offer() const {
++    return drag_controller()->data_offer_ != nullptr;
++  }
++
+   WaylandDataDevice* data_device() const {
+     return connection_->data_device_manager()->GetDevice();
+   }
+@@ -857,6 +864,7 @@ TEST_P(WaylandDataDragControllerTest, DestroyEnteredSurface) {
+     window_2->PrepareForShutdown();
+     window_2.reset();
+     self->SendDndLeave();
++    EXPECT_FALSE(self->has_data_offer());
+ 
+     // Emulate server sending an wl_data_source::cancelled event so the drag
+     // loop is finished.
+@@ -1415,6 +1423,33 @@ TEST_P(WaylandDataDragControllerTest, DndActionsToDragOperations) {
+   SendMotionEvent(gfx::Point(10, 10));
+ }
+ 
++// Norte: a janela fecha ao receber texto de outro aplicativo e o compositor
++// só depois envia leave. A oferta antiga não pode chegar ao próximo arraste.
++TEST_P(WaylandDataDragControllerTest, NavegadorDestinoFechadoAntesDeSair) {
++  EXPECT_CALL(*drop_handler_, OnDragEnter(_, _, _)).Times(1);
++  EXPECT_CALL(*drop_handler_, MockDragMotion(_, _, _)).Times(1);
++  EXPECT_CALL(*drop_handler_, MockOnDragDataAvailable()).Times(1);
++  EXPECT_CALL(*drop_handler_, OnDragLeave()).Times(0);
++  const uint32_t surface_id = window_->root_surface()->get_surface_id();
++  PostToServerAndWait([surface_id](wl::TestWaylandServerThread* server) {
++    auto* device = server->data_device_manager()->data_device();
++    auto* offer = device->CreateAndSendDataOffer();
++    offer->OnOffer(kMimeTypePlainText,
++                   ToClipboardData(std::string(kSampleTextForDragAndDrop)));
++    auto* surface = server->GetObject<wl::MockSurface>(surface_id);
++    device->OnEnter(server->GetNextSerial(), surface->resource(), 0, 0, offer);
++  });
++  WaitForDragDropTasks();
++  ASSERT_TRUE(has_data_offer());
++  ASSERT_EQ(window_.get(), drag_controller()->entered_window());
++
++  window_.reset();
++  SendDndLeave();
++  EXPECT_FALSE(has_data_offer());
++  EXPECT_FALSE(drag_controller()->entered_window());
++  EXPECT_EQ(WaylandDataDragController::State::kIdle, drag_controller_state());
++}
++
+ // Emulate an incoming DnD session, testing that data drag controller gracefully
+ // handles entered window destruction happening while the data fetching is still
+ // unfinished. Regression test for https://crbug.com/1400872.
+@@ -1608,6 +1643,196 @@ TEST_P(WaylandDataDragControllerTest, OutgoingSessionWithoutDndFinished) {
    EXPECT_EQ(drag_controller_state(), WaylandDataDragController::State::kIdle);
  }
  

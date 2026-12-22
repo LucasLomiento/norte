@@ -145,11 +145,13 @@ class Tela : public views::View {
     layout->SetFlexForView(textos, 1);
     const gfx::FontList base;
     titulo_ = textos->AddChildView(std::make_unique<views::Label>());
+    titulo_->SetSubpixelRenderingEnabled(false);
     titulo_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     titulo_->SetElideBehavior(gfx::ELIDE_TAIL);
     titulo_->SetFontList(base.DeriveWithSizeDelta(13 - base.GetFontSize())
                              .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
     endereco_ = textos->AddChildView(std::make_unique<views::Label>());
+    endereco_->SetSubpixelRenderingEnabled(false);
     endereco_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     endereco_->SetElideBehavior(gfx::ELIDE_MIDDLE);
     endereco_->SetFontList(base.DeriveWithSizeDelta(11 - base.GetFontSize()));

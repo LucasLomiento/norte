@@ -274,7 +274,25 @@ def testar(binario, saida, completo=False):
         tecla("ctrl+l", "End", "y")
         tecla("ctrl+t")
         time.sleep(.4)
-        foto("8-nova-aba", 240)
+        # O exemplo de busca é cinza e mais fraco que o texto do endereço.
+        # Pule a lupa e a primeira letra, onde o cursor pisca.
+        def exemplo(im):
+            return [x for x in range(400, 735)
+                    if any(min(im.getpixel((x, y))) >= 74 for y in range(14, 35))]
+
+        nova = exemplo(foto("8-nova-aba", 240))
+        assert len(nova) > 50, "Faltou o exemplo de busca com foco na nova aba"
+        acao("click", 1104, 717)
+        fora = exemplo(foto("8-sem-foco"))
+        acao("click", 624, 24)
+        dentro = exemplo(foto("8-com-foco"))
+        tecla("x")
+        assert not exemplo(foto("8-digitando")), "Exemplo visível durante a edição"
+        tecla("ctrl+a", "BackSpace")
+        vazio = exemplo(foto("8-vazia"))
+        for pontos in (fora, dentro, vazio):
+            assert len(pontos) > 50 and abs(pontos[-1] - nova[-1]) <= 1, pontos
+        print("OK exemplo de busca estável na nova aba", flush=True)
         tecla("ctrl+w")
         time.sleep(.5)
         foto("9-volta")
