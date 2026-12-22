@@ -94,12 +94,13 @@ def tela(x, y, largura=1, altura=1):
                           xdisplay=os.environ["DISPLAY"])
 
 
-def divisor():
-    # A linha horizontal de um pixel entre os fixados e as abas.
-    p = tela(0, 130, 180, 290).load()
+def divisor(imagem=None):
+    # A linha horizontal de um pixel entre os fixados e as abas. Na
+    # lateral flutuante o fundo sob o vidro varia ao longo da linha.
+    p = (imagem if imagem is not None else tela(0, 130, 180, 290)).load()
     for y in range(1, 289):
-        if (p[30, y] == p[45, y] == p[119, y] == p[162, y]
-                and p[30, y - 1] != p[30, y] != p[30, y + 1]):
+        if all(p[x, y][1] > max(p[x, y - 1][1], p[x, y + 1][1]) + 8
+               for x in (30, 45, 119, 162)):
             return y
     raise AssertionError("Sumiu o divisor dos fixados")
 
@@ -140,7 +141,8 @@ def acao(*args, medir=None, espera=.32):
             while time.monotonic() < fim:
                 valores.append(medir())
                 time.sleep(.01)
-        if processo.wait(timeout=3):
+        # O arraste do xt.py tem 24 movimentos e uma pausa antes de soltar.
+        if processo.wait(timeout=7 if args[0] == "drag" else 3):
             raise RuntimeError(f"Falha ao executar {comando}")
     time.sleep(espera)
     if medir:
@@ -272,9 +274,11 @@ def processo(comando):
 
 
 @contextmanager
-def navegador(binario, modo, plataforma, inicio):
+def navegador(binario, modo, plataforma, inicio, *, configurar=None):
     perfil = Path.home() / modo
     preparar(perfil, inicio, mostrar_na_borda=modo != "somente-atalho")
+    if configurar:
+        configurar(perfil, inicio)
     tamanho = "626,420" if modo == "compacto" else "1280,820"
     print("Testando", modo, flush=True)
     comando = [
@@ -359,7 +363,7 @@ def tecla_wayland(tecla, shift=False):
     subprocess.run([*comando, "-m", "ctrl"], check=True)
 
 
-def testar_bordas():
+def testar_bordas(inicio):
     def sway(*args):
         subprocess.run(["swaymsg", "-q", *map(str, args)], check=True)
 
@@ -370,6 +374,55 @@ def testar_bordas():
     mover(420, 320)
     tecla_wayland("s")
     time.sleep(.5)
+    # Com uma única aba o Chromium entregava o gesto ao compositor e a
+    # janela inteira sumia no Wayland. Conferir a página e a linha em voo,
+    # inclusive ao passar pelo título do espaço no alto da lateral.
+    print("Testando a última aba na lateral flutuante", flush=True)
+
+    def arrastar_ultima(cor):
+        mover(1, 230)
+        imagem = captura_wayland()
+        y = 130 + divisor(imagem.crop((0, 130, 180, 420))) + 23
+        # O warp do swaymsg não envia o movimento com o botão segurado.
+        # Mandar o gesto inteiro pelo mouse do Xvfb que hospeda o Sway.
+        acao("move", 72, y, espera=.12)
+        acao("down", espera=.08)
+        try:
+            acao("move", 74, y + 26, espera=.1)
+            acao("move", 74, 383)
+            durante = captura_wayland()
+            assert durante.getpixel((585, 350)) == cor, "Sumiu a janela ao puxar a última aba"
+            assert durante.getpixel((132, 383))[1] > imagem.getpixel((132, 383))[1] + 8, (
+                "A última aba não acompanhou o ponteiro")
+            acao("move", 74, 24)
+            assert captura_wayland().getpixel((585, 350)) == cor, "Sumiu no topo da lateral"
+            acao("move", 74, y)
+        finally:
+            acao("up")
+        mover(420, 320, .8)
+        assert captura_wayland().getpixel((120, 480)) == cor, "Lateral presa após o arraste"
+
+    def trocar_espaco(direcao):
+        subprocess.run(["wtype", "-M", "ctrl", "-M", "alt", "-s", "40",
+                        "-k", direcao, "-m", "alt", "-m", "ctrl"], check=True)
+        time.sleep(.75)
+
+    arrastar_ultima(FUNDO)
+    # Repetir o gesto nos dois sentidos com uma página diferente em cada
+    # espaço. A aba do outro espaço não pode acompanhar nem perder seu estado.
+    print("Testando a última aba com outro espaço ocupado", flush=True)
+    trocar_espaco("Right")
+    tecla_wayland("l")
+    destino = inicio.replace("inicio.html", "destino.html")
+    subprocess.run(["wtype", "-s", "140", destino, "-k", "Return"], check=True)
+    time.sleep(.65)
+    assert captura_wayland().getpixel((585, 350)) == DESTINO, "Não abriu o segundo espaço"
+    trocar_espaco("Left")
+    arrastar_ultima(FUNDO)
+    trocar_espaco("Right")
+    arrastar_ultima(DESTINO)
+    trocar_espaco("Left")
+    assert captura_wayland().getpixel((585, 350)) == FUNDO, "Mudou o primeiro espaço"
     tecla_wayland("s", shift=True)
     time.sleep(.5)
     # A escala muda com a janela aberta. Em 200% e 100% o buffer tem
@@ -408,6 +461,41 @@ def testar_bordas():
     assert captura_wayland().getpixel((420, 32)) != FUNDO, "A barra não abriu"
     mover(890, 440, .9)
     assert captura_wayland().getpixel((420, 32)) == FUNDO, "Barra presa ao sair"
+
+    # O foco pode voltar antes do ponteiro. Deixe um vão à esquerda da
+    # primeira janela e separe as duas entradas, sem teletransportar o mouse
+    # junto com o foco. A lateral precisa continuar aberta sem outro evento.
+    print("Testando volta do sistema para a lateral", flush=True)
+    sway("mouse_warping", "none")
+    sway("gaps", "left", "current", "set", 8)
+    sway("focus", "left")
+    mover(410, 325)
+    tecla_wayland("s", shift=True)
+    time.sleep(.35)
+    tecla_wayland("l")
+    time.sleep(.2)
+    mover(9, 390, .35)
+    assert captura_wayland().getpixel((120, 480)) != FUNDO, "A lateral não abriu no vão"
+    mover(2, 390, .04)
+    sway("focus", "right")
+    time.sleep(.1)
+    assert captura_wayland().getpixel((120, 480)) != FUNDO, "Recolheu ao perder o foco"
+    sway("focus", "left")
+    time.sleep(.04)
+    mover(75, 239, .82)
+    assert captura_wayland().getpixel((120, 480)) != FUNDO, "Recolheu na volta do ponteiro"
+
+    # O botão de nova aba precisa receber o clique acima da página.
+    sway("seat", "seat0", "cursor", "press", "button1")
+    sway("seat", "seat0", "cursor", "release", "button1")
+    time.sleep(.55)
+    assert captura_wayland().getpixel((480, 550)) != FUNDO, "Clique não abriu nova aba"
+    tecla_wayland("w")
+    mover(410, 325, .9)
+    imagem = captura_wayland()
+    assert imagem.getpixel((480, 550)) == FUNDO, "Não voltou à página"
+    assert imagem.getpixel((120, 480)) == FUNDO, "Lateral presa ao voltar à página"
+    sway("focus", "right")
     tecla_wayland("w", shift=True)
     time.sleep(.5)
 
@@ -431,7 +519,7 @@ def testar_wayland(binario):
         os.environ.update(SWAYSOCK=str(ipc), WAYLAND_DISPLAY=display.name)
         subprocess.run(["dbus-update-activation-environment", "WAYLAND_DISPLAY"], check=True)
         with paginas() as inicio, navegador(binario, "wayland", "wayland", inicio):
-            testar_bordas()
+            testar_bordas(inicio)
 
 
 def main():

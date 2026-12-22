@@ -251,6 +251,6 @@ thumb_down thumbs-down
 thumb_down_filled thumbs-down:cheio
 circle_filled circle:cheio
 # Extensões
-chrome_extension_check puzzle
-chrome_extension_off puzzle
-extension_filled puzzle
+chrome_extension_check blocks
+chrome_extension_off blocks
+extension_filled blocks

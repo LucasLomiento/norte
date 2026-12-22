@@ -885,7 +885,7 @@ index d2b935e0c8..d5675c1ae8 100644
    }
  
 diff --git i/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc w/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-index 3eb08decc9..0bdb42461f 100644
+index 3eb08decc9..82af363df9 100644
 --- i/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 +++ w/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 @@ -585,6 +585,15 @@ TabDragController::Liveness TabDragController::Init(
@@ -916,7 +916,27 @@ index 3eb08decc9..0bdb42461f 100644
  // static
  TabDragContext* TabDragController::GetSourceContext() {
    return g_tab_drag_controller ? g_tab_drag_controller->source_context_.get()
-@@ -1134,13 +1148,19 @@ TabDragController::Liveness TabDragController::ContinueDragging(
+@@ -824,7 +838,18 @@ TabDragController::Liveness TabDragController::Drag(
+         model->GetFocusedGroup().has_value() &&
+         drag_data_.group_header_id() == model->GetFocusedGroup();
+ 
+-    if (is_dragging_all_tabs || is_dragging_focused_group_header) {
++    // Norte: na lateral a última aba também pode ser fixada ou arrastada
++    // dentro do espaço. Começar movendo a janela a esconderia no Wayland
++    // ainda debaixo do ponteiro. Se sair dos alvos, o caso de todas as
++    // abas em DetachIntoNewBrowserAndRunMoveLoop já move a janela inteira.
++    BrowserView* const source_browser =
++        is_dragging_all_tabs ? GetBrowserViewForContext(source_context_) : nullptr;
++    const bool ultima_aba_da_lateral =
++        is_dragging_all_tabs && model->count() == 1 &&
++        !drag_data_.group_header_id() && source_browser &&
++        source_browser->ShouldDrawVerticalTabStrip();
++    if ((is_dragging_all_tabs && !ultima_aba_da_lateral) ||
++        is_dragging_focused_group_header) {
+       if (ShouldDragWindowUsingSystemDnD()) {
+         return StartSystemDnDSessionIfNecessary(attached_context_,
+                                                 point_in_screen);
+@@ -1134,13 +1159,19 @@ TabDragController::Liveness TabDragController::ContinueDragging(
                         base::Unretained(this), point_in_screen));
    }
  
@@ -937,7 +957,7 @@ index 3eb08decc9..0bdb42461f 100644
  TabDragController::Liveness TabDragController::DragBrowserToNewTabStrip(
      TabDragContext* target_context,
      const gfx::Point& point_in_screen) {
-@@ -2153,12 +2173,35 @@ void TabDragController::EndDragImpl(EndDragType type) {
+@@ -2153,12 +2184,35 @@ void TabDragController::EndDragImpl(EndDragType type) {
            // Make the hidden window containing the dragged tabs visible. Show()
            // may trigger platform event handlers that synchronously close the
            // window and destroy `this`.

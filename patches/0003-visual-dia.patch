@@ -549,7 +549,7 @@ index cc3523cb5c..9372bd5d17 100644
    registry->RegisterIntegerPref(
        prefs::kBrowserColorVariant,
 diff --git i/chrome/browser/ui/browser_ui_controller/browser_ui_controller.cc w/chrome/browser/ui/browser_ui_controller/browser_ui_controller.cc
-index 1fa5dd41de..9692279989 100644
+index 1fa5dd41de..ba788e51b3 100644
 --- i/chrome/browser/ui/browser_ui_controller/browser_ui_controller.cc
 +++ w/chrome/browser/ui/browser_ui_controller/browser_ui_controller.cc
 @@ -18,6 +18,8 @@
@@ -565,9 +565,9 @@ index 1fa5dd41de..9692279989 100644
      changed_flags &= ~content::INVALIDATE_TYPE_URL;
    }
  
-+  // navegador: a barra parada mostra "domínio / título"; o título chega
-+  // depois do endereço, então a mudança dele também atualiza a barra. Só
-+  // com a barra sem foco: atualizar com ela focada apagaria o que se digita.
++  // Norte: o título da página pode chegar depois do endereço. Restrinja
++  // a atualização da barra à aba ativa e preserve o texto em edição
++  // quando o campo estiver com foco.
 +  if ((changed_flags & content::INVALIDATE_TYPE_TITLE) &&
 +      source == tab_strip_model_->GetActiveWebContents() &&
 +      window_->GetLocationBar() &&
@@ -680,6 +680,218 @@ index b8206dc188..c4033c7a87 100644
    const bool touch_ui = ui::TouchUiController::Get()->touch_ui();
    switch (inset) {
      case DOWNLOAD_ICON:
+diff --git i/chrome/browser/ui/omnibox/BUILD.gn w/chrome/browser/ui/omnibox/BUILD.gn
+index c21eb30b25..0c826adbff 100644
+--- i/chrome/browser/ui/omnibox/BUILD.gn
++++ w/chrome/browser/ui/omnibox/BUILD.gn
+@@ -10,6 +10,7 @@ assert(is_win || is_mac || is_linux || is_chromeos || is_android)
+ # The public interface has no circular dependencies.
+ source_set("omnibox") {
+   public = [
++    "//navegador/browser/omnibox/endereco.h",
+     "omnibox_controller.h",
+     "omnibox_edit_model.h",
+     "omnibox_next_features.h",
+diff --git i/chrome/browser/ui/omnibox/omnibox_edit_model.cc w/chrome/browser/ui/omnibox/omnibox_edit_model.cc
+index 7af049b6b6..bd21c142cd 100644
+--- i/chrome/browser/ui/omnibox/omnibox_edit_model.cc
++++ w/chrome/browser/ui/omnibox/omnibox_edit_model.cc
+@@ -322,9 +322,12 @@ OmniboxEditModel::State OmniboxEditModel::GetStateForTabSwitch() const {
+   } else {
+     user_text = user_text_;
+   }
+-  return State(user_input_in_progress_, user_text, keyword_,
+-               keyword_placeholder_, keyword_state_, keyword_mode_entry_method_,
+-               focus_state_, input_);
++  State state(user_input_in_progress_, user_text, keyword_, keyword_placeholder_,
++              keyword_state_, keyword_mode_entry_method_, focus_state_, input_);
++  if (!has_temporary_text_) {
++    state.endereco = endereco_;
++  }
++  return state;
+ }
+ 
+ void OmniboxEditModel::RestoreState(const State* state) {
+@@ -366,6 +369,10 @@ void OmniboxEditModel::RestoreState(const State* state) {
+     // SetUserText(), as SetUserText() clears the keyword state.
+     if ((!state->user_text.empty() || !state->keyword.empty()) && view_) {
+       view_->SetUserText(state->user_text, false);
++      if (state->endereco.ativo()) {
++        endereco_ = state->endereco;
++        GetInfoForCurrentText(&current_match_, nullptr);
++      }
+     }
+     SetKeywordInfo(state->keyword_state, state->keyword,
+                    state->keyword_placeholder,
+@@ -438,6 +445,7 @@ std::u16string OmniboxEditModel::GetPermanentDisplayText() const {
+ }
+ 
+ void OmniboxEditModel::SetUserText(const std::u16string& text) {
++  endereco_ = {};
+   SetInputInProgress(true);
+   SetKeywordInfo(KeywordState::kNone, u"", u"", OmniboxEventProto::INVALID);
+   if (view_) {
+@@ -456,6 +464,13 @@ bool OmniboxEditModel::Unelide() {
+     return false;
+   }
+ 
++  // Norte: um clique, Ctrl+L ou Home não repõem os prefixos ocultos.
++  // A URL de navegação permanece inteira em url_for_editing_.
++  if (GetText() == display_text_ &&
++      controller_->client()->GetNavigationEntryURL().SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++
+   // No need to unelide if we are already displaying the full URL.
+   if (GetText() == controller_->client()->GetFormattedFullURL()) {
+     return false;
+@@ -508,6 +523,12 @@ void OmniboxEditModel::AdjustTextForCopy(int sel_min,
+                                          std::u16string* text,
+                                          GURL* url_from_text,
+                                          bool* write_url) {
++  // A cópia do endereço original inteiro já usa a entrada de navegação.
++  // Preserve também a origem ao copiar depois de editar só o caminho.
++  if (sel_min == 0 && user_input_in_progress_ && !has_temporary_text_ &&
++      !is_keyword_selected() && *text == GetText()) {
++    endereco_.Completar(*text);
++  }
+   omnibox::AdjustTextForCopy(
+       sel_min, text,
+       /*has_user_modified_text=*/user_input_in_progress_ ||
+@@ -667,6 +688,7 @@ void OmniboxEditModel::SetInputInProgress(bool in_progress) {
+ 
+ void OmniboxEditModel::Revert() {
+   TRACE_EVENT("omnibox", "OmniboxEditModel::Revert");
++  endereco_ = {};
+   SetInputInProgress(false);
+   input_.Clear();
+   paste_state_ = PasteState::kNone;
+@@ -694,7 +716,7 @@ void OmniboxEditModel::Revert() {
+ }
+ 
+ void OmniboxEditModel::StartAutocomplete(bool prevent_inline_autocomplete) {
+-  const std::u16string input_text = MaybePrependKeyword(user_text_);
++  std::u16string input_text = MaybePrependKeyword(user_text_);
+ 
+   size_t cursor_position =
+       view_ ? std::min(view_->GetSelectionBounds().end(), user_text_.length())
+@@ -718,6 +740,10 @@ void OmniboxEditModel::StartAutocomplete(bool prevent_inline_autocomplete) {
+       cursor_position = input_text.length();
+     }
+   }
++  if (!is_keyword_selected() &&
++      endereco_.Completar(input_text, &cursor_position)) {
++    prevent_inline_autocomplete = true;
++  }
+   input_ = AutocompleteInput(
+       input_text, cursor_position, GetPageClassification(),
+       controller_->client()->GetSchemeClassifier(),
+@@ -1712,6 +1738,16 @@ bool OmniboxEditModel::OnAfterPossibleChange(
+     return state_changes.keyword_differs;
+   }
+ 
++  // Norte: mantenha os prefixos só enquanto a edição for do caminho,
++  // consulta ou fragmento da página. Colar outro endereço segue o Chromium.
++  if (has_temporary_text_ || is_keyword_selected()) {
++    endereco_ = {};
++  } else {
++    if (!user_input_in_progress() && *state_changes.old_text == display_text_) {
++      endereco_.Iniciar(display_text_, url_for_editing_);
++    }
++    endereco_.Editar(state_changes.inicio_da_edicao, *state_changes.new_text);
++  }
+   InternalSetUserText(*state_changes.new_text);
+   has_temporary_text_ = false;
+   just_deleted_text_ = state_changes.just_deleted_text;
+@@ -1894,6 +1930,9 @@ void OmniboxEditModel::GetInfoForCurrentText(AutocompleteMatch* match,
+     // user input is in progress.
+     std::u16string text_for_match_generation = MaybePrependKeyword(
+         user_input_in_progress() ? user_text_ : url_for_editing_);
++    if (user_input_in_progress() && !is_keyword_selected()) {
++      endereco_.Completar(text_for_match_generation);
++    }
+ 
+     // Classifying empty text never produces a match. Skip it to avoid creating
+     // the `AutocompleteClassifier`, which builds a full
+@@ -1935,7 +1974,8 @@ void OmniboxEditModel::RevertTemporaryTextAndPopup() {
+   if ((!user_input_in_progress_ ||
+        !autocomplete_controller()->result().default_match()) &&
+       view_) {
+-    view_->SetWindowTextAndCaretPos(input_.text(), /*caret_pos=*/0,
++    const auto& text = endereco_.ativo() ? user_text_ : input_.text();
++    view_->SetWindowTextAndCaretPos(text, /*caret_pos=*/0,
+                                     /*update_popup=*/false,
+                                     /*notify_text_changed=*/true);
+   }
+@@ -2370,7 +2410,12 @@ bool OmniboxEditModel::MaybeStartQueryForPopup() {
+   // TODO(pkasting): We should, in fact, force this particular query to open
+   //   the popup immediately.
+   if (!user_input_in_progress_) {
+-    InternalSetUserText(url_for_editing_);
++    if (controller_->client()->GetNavigationEntryURL().SchemeIsHTTPOrHTTPS()) {
++      endereco_.Iniciar(display_text_, url_for_editing_);
++      InternalSetUserText(display_text_);
++    } else {
++      InternalSetUserText(url_for_editing_);
++    }
+   }
+   if (view_) {
+     view_->UpdatePopup();
+diff --git i/chrome/browser/ui/omnibox/omnibox_edit_model.h w/chrome/browser/ui/omnibox/omnibox_edit_model.h
+index 5814baca1b..a7ef52934f 100644
+--- i/chrome/browser/ui/omnibox/omnibox_edit_model.h
++++ w/chrome/browser/ui/omnibox/omnibox_edit_model.h
+@@ -28,6 +28,7 @@
+ #include "components/omnibox/browser/omnibox_popup_selection.h"
+ #include "components/omnibox/browser/searchbox_utils.h"
+ #include "components/omnibox/common/omnibox_focus_state.h"
++#include "navegador/browser/omnibox/endereco.h"
+ #include "third_party/metrics_proto/omnibox_event.pb.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "third_party/skia/include/core/SkColor.h"
+@@ -76,6 +77,7 @@ class OmniboxEditModel {
+         keyword_mode_entry_method;
+     OmniboxFocusState focus_state;
+     const AutocompleteInput autocomplete_input;
++    navegador::EnderecoAbreviado endereco;
+   };
+ 
+   // Intended for view code to update itself when the model changes. Most view
+@@ -843,6 +845,9 @@ class OmniboxEditModel {
+   // elisions applied - and is suitable for user editing.
+   std::u16string url_for_editing_;
+ 
++  // Norte: origem preservada durante a edição do caminho, por aba.
++  navegador::EnderecoAbreviado endereco_;
++
+   // This flag is true when the user has modified the contents of the edit, but
+   // not yet accepted them.  We use this to determine when we need to save
+   // state (on switching tabs) and whether changes to the page URL should be
+diff --git i/chrome/browser/ui/omnibox/omnibox_view.cc w/chrome/browser/ui/omnibox/omnibox_view.cc
+index bcacaa8ecc..51f94f7b7b 100644
+--- i/chrome/browser/ui/omnibox/omnibox_view.cc
++++ w/chrome/browser/ui/omnibox/omnibox_view.cc
+@@ -248,6 +248,7 @@ OmniboxView::StateChanges OmniboxView::GetStateChanges(const State& before,
+   state_changes.old_text = &before.text;
+   state_changes.new_text = &after.text;
+   state_changes.new_selection = after.selection;
++  state_changes.inicio_da_edicao = before.selection.GetMin();
+   state_changes.selection_differs =
+       (!before.selection.is_empty() || !after.selection.is_empty()) &&
+       !before.selection.EqualsIgnoringDirection(after.selection);
+diff --git i/chrome/browser/ui/omnibox/omnibox_view.h w/chrome/browser/ui/omnibox/omnibox_view.h
+index e1e219994a..399bb02cc7 100644
+--- i/chrome/browser/ui/omnibox/omnibox_view.h
++++ w/chrome/browser/ui/omnibox/omnibox_view.h
+@@ -48,6 +48,8 @@ class OmniboxView {
+     bool text_differs;
+     bool keyword_differs;
+     bool just_deleted_text;
++    // Norte: distinguir editar o caminho de substituir o endereço todo.
++    size_t inicio_da_edicao = 0;
+   };
+ 
+   OmniboxView(const OmniboxView&) = delete;
 diff --git i/chrome/browser/ui/tab_ui_helper.cc w/chrome/browser/ui/tab_ui_helper.cc
 index f469749b3f..3febba0bc8 100644
 --- i/chrome/browser/ui/tab_ui_helper.cc
@@ -800,53 +1012,6 @@ index 1cc98a4df8..eac2cb5a78 100644
  // TODO(crbug.com/465833741): Determine snapping behavior.
  inline constexpr int kVerticalTabStripCollapseSnapWidth =
      (kVerticalTabStripUncollapsedMinWidth + kVerticalTabStripCollapsedWidth) /
-diff --git i/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc w/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
-index bded739dc4..7aa17f9e4a 100644
---- i/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
-+++ w/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.cc
-@@ -89,6 +89,29 @@ bool ChromeLocationBarModelDelegate::ShouldPreventElision() {
-   return net::IsCertStatusError(GetVisibleSecurityState()->cert_status);
- }
- 
-+std::u16string ChromeLocationBarModelDelegate::GetPageTitleForDisplay() const {
-+  content::WebContents* contents = GetActiveWebContents();
-+  if (!contents || !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
-+    return std::u16string();
-+  }
-+  // Título de verdade (o <title> da página); sem ele o Chrome mostraria o
-+  // endereço, que aqui seria repetido.
-+  content::NavigationEntry* entry =
-+      contents->GetController().GetLastCommittedEntry();
-+  if (!entry) {
-+    return std::u16string();
-+  }
-+  // Sem os controles de direção do texto (U+200E/F, U+202A-E, U+2066-9):
-+  // vindos da página, eles podiam reordenar o que a barra mostra e imitar
-+  // outro endereço ao lado do domínio de verdade.
-+  std::u16string titulo = entry->GetTitle();
-+  std::erase_if(titulo, [](char16_t c) {
-+    return c == 0x200E || c == 0x200F || (c >= 0x202A && c <= 0x202E) ||
-+           (c >= 0x2066 && c <= 0x2069);
-+  });
-+  return titulo;
-+}
-+
- bool ChromeLocationBarModelDelegate::ShouldDisplayURL() const {
-   // Note: The order here is important.
-   // - The WebUI test must come before the extension scheme test because there
-diff --git i/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.h w/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.h
-index b4d971dbff..86c5265c90 100644
---- i/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.h
-+++ w/chrome/browser/ui/toolbar/chrome_location_bar_model_delegate.h
-@@ -38,6 +38,8 @@ class ChromeLocationBarModelDelegate : public LocationBarModelDelegate {
-   bool GetURL(GURL* url) const override;
-   bool ShouldPreventElision() override;
-   bool ShouldDisplayURL() const override;
-+  // navegador: título da página pra barra parada.
-+  std::u16string GetPageTitleForDisplay() const override;
-   security_state::SecurityLevel GetSecurityLevel() const override;
-   net::CertStatus GetCertStatus() const override;
-   std::unique_ptr<security_state::VisibleSecurityState>
 diff --git i/chrome/browser/ui/ui_features.cc w/chrome/browser/ui/ui_features.cc
 index f92a70a676..bd7b05ec02 100644
 --- i/chrome/browser/ui/ui_features.cc
@@ -868,7 +1033,7 @@ index f92a70a676..bd7b05ec02 100644
  BASE_FEATURE_PARAM(int, kTabGroupsFocusingIphMinTabs, &kTabGroupsFocusing, 10);
  
 diff --git i/chrome/browser/ui/views/bubble_anchor_util_views.cc w/chrome/browser/ui/views/bubble_anchor_util_views.cc
-index 2d36e44a69..6dc8dab4f6 100644
+index 2d36e44a69..0c56a88936 100644
 --- i/chrome/browser/ui/views/bubble_anchor_util_views.cc
 +++ w/chrome/browser/ui/views/bubble_anchor_util_views.cc
 @@ -15,6 +15,7 @@
@@ -879,29 +1044,38 @@ index 2d36e44a69..6dc8dab4f6 100644
  #include "chrome/browser/ui/views/payments/payment_handler_web_flow_view_controller.h"
  #include "chrome/browser/ui/views/permissions/chip/permission_chip_view.h"
  #include "chrome/browser/ui/views/permissions/chip/permission_dashboard_view.h"
-@@ -64,6 +65,22 @@ AnchorConfiguration GetPageInfoAnchorConfiguration(
+@@ -64,6 +65,17 @@ AnchorConfiguration GetPageInfoAnchorConfiguration(
      }
    }
  
-+  // navegador: sem foco, o ícone do site fica no fim da caixa: o balão sai
-+  // dele, pra esquerda. Ancorado na barra inteira, abria no começo da caixa,
-+  // a ~1000 px do ícone clicado. Com foco (ou com texto, como "Não seguro"),
-+  // o ícone está no começo e fica como no Chromium.
-+  if (anchor == Anchor::kLocationBar && browser_view) {
-+    if (LocationBarView* barra = browser_view->GetLocationBarView();
-+        barra && barra->IsDrawn() && barra->location_icon_view()) {
-+      views::View* icone = barra->location_icon_view();
-+      if (icone->IsDrawn() &&
-+          icone->bounds().CenterPoint().x() > barra->width() / 2) {
-+        return {views::BubbleAnchor(icone), kLocationIconElementId,
-+                views::BubbleBorder::TOP_RIGHT};
-+      }
++  // Norte: o balão acompanha o ícone na ponta direita. Avisos com texto
++  // (como "Não seguro") continuam na esquerda, com a âncora do Chromium.
++  if (anchor == Anchor::kLocationBar && location_bar_view) {
++    views::View* icon = location_bar_view->location_icon_view();
++    if (icon && icon->IsDrawn() &&
++        icon->bounds().CenterPoint().x() > location_bar_view->width() / 2) {
++      return {views::BubbleAnchor(icon), kLocationIconElementId,
++              views::BubbleBorder::TOP_RIGHT};
 +    }
 +  }
 +
    if (anchor == Anchor::kLocationBar) {
      LocationBar* location_bar =
          browser_view ? browser_view->GetLocationBar() : nullptr;
+diff --git i/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc w/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
+index 8fc27552d9..c6a5bf9653 100644
+--- i/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
++++ w/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
+@@ -192,7 +192,8 @@ int ExtensionsToolbarButton::GetIconSize() const {
+     return kDefaultTouchableIconSize;
+   }
+ 
+-  return kDefaultIconSizeChromeRefresh;
++  // Norte: usar a mesma medida de voltar, avançar e recarregar.
++  return GetLayoutConstant(LayoutConstant::kToolbarButtonIconSize);
+ }
+ 
+ void ExtensionsToolbarButton::UpdateCachedTooltipText(
 diff --git i/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.cc w/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.cc
 index 7e36ae8a0b..62bc00844c 100644
 --- i/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.cc
@@ -1672,7 +1846,7 @@ index f4aa111f2d..9c85578aa5 100644
  
  #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_SHADOW_FRAME_VIEW_H_
 diff --git i/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc w/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..984a81c65b 100644
+index 338178e75c..a64ad9cf9a 100644
 --- i/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ w/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -4,6 +4,19 @@
@@ -1882,15 +2056,17 @@ index 338178e75c..984a81c65b 100644
    shadow_frame_->SetBoundsRect(GetLocalBounds());
  
    // Ensure that we update the drop arrow position so that it does not render in
-@@ -591,6 +695,7 @@ bool VerticalTabStripRegionView::OnKeyPressed(const ui::KeyEvent& event) {
+@@ -591,14 +695,12 @@ bool VerticalTabStripRegionView::OnKeyPressed(const ui::KeyEvent& event) {
  }
  
  void VerticalTabStripRegionView::OnMouseEntered(const ui::MouseEvent& event) {
-+  segurar_ate_ = base::TimeTicks();
-   if (mouse_exit_timer_.IsRunning()) {
-     mouse_exit_timer_.Stop();
-     return;
-@@ -599,6 +704,7 @@ void VerticalTabStripRegionView::OnMouseEntered(const ui::MouseEvent& event) {
+-  if (mouse_exit_timer_.IsRunning()) {
+-    mouse_exit_timer_.Stop();
+-    return;
+-  }
+-  UpdateExpandOnHoverState(true);
++  // No Wayland a volta pode chegar sem um movimento posterior.
++  OnMouseMoved(event);
  }
  
  void VerticalTabStripRegionView::OnMouseMoved(const ui::MouseEvent& event) {
@@ -1898,7 +2074,7 @@ index 338178e75c..984a81c65b 100644
    if (mouse_exit_timer_.IsRunning()) {
      mouse_exit_timer_.Stop();
    }
-@@ -645,9 +751,219 @@ void VerticalTabStripRegionView::HandleMouseExited() {
+@@ -645,9 +747,219 @@ void VerticalTabStripRegionView::HandleMouseExited() {
      return;
    }
  #endif
@@ -2118,7 +2294,7 @@ index 338178e75c..984a81c65b 100644
  std::unique_ptr<ExpandOnHoverLock>
  VerticalTabStripRegionView::GetExpandOnHoverLock(
      ExpandOnHoverLockType lock_type) {
-@@ -906,6 +1222,10 @@ void VerticalTabStripRegionView::AddTabStripView(
+@@ -906,6 +1218,10 @@ void VerticalTabStripRegionView::AddTabStripView(
                &VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged,
                base::Unretained(this)));
  
@@ -2129,7 +2305,7 @@ index 338178e75c..984a81c65b 100644
    OnCollapseStateChanged(state_controller_->GetCollapseState());
  }
  
-@@ -931,8 +1251,11 @@ void VerticalTabStripRegionView::OnCollapseStateChanged(
+@@ -931,8 +1247,11 @@ void VerticalTabStripRegionView::OnCollapseStateChanged(
  
    resize_area_width_ = collapsed ? kCollapsedResizeAreaWidth : kResizeAreaWidth;
  
@@ -2142,7 +2318,28 @@ index 338178e75c..984a81c65b 100644
    }
  
    if ((state == tabs::VerticalTabStripCollapseState::kCollapsing) ||
-@@ -987,6 +1310,7 @@ void VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged(bool enabled) {
+@@ -966,17 +1285,9 @@ bool VerticalTabStripRegionView::IsCollapseButtonHovered() const {
+ }
+ 
+ gfx::Rect VerticalTabStripRegionView::GetTabStripDraggableBounds() const {
+-  // Tabs should be draggable from the top of the tab strip to the bottom of the
+-  // tab strip's max size, saving space for the bottom button container and
+-  // padding.
+-  gfx::Rect tab_strip_draggable_bounds = tab_strip_view()->GetBoundsInScreen();
+-  tab_strip_draggable_bounds.set_height(
+-      GetBoundsInScreen().bottom() -
+-      bottom_button_container_->GetMinimumSize().height() -
+-      GetLayoutConstant(
+-          LayoutConstant::kVerticalTabStripUncollapsedVerticalPadding) -
+-      tab_strip_draggable_bounds.y());
+-  return tab_strip_draggable_bounds;
++  // Norte: o título e o rodapé também ficam dentro da lateral. Passar por
++  // eles não deve destacar a aba e entregar a janela ao arraste do sistema.
++  return GetBoundsInScreen();
+ }
+ 
+ void VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged(bool enabled) {
+@@ -987,6 +1298,7 @@ void VerticalTabStripRegionView::OnExpandOnHoverEnabledChanged(bool enabled) {
  
  void VerticalTabStripRegionView::UpdateExpandOnHoverState(
      std::optional<bool> hovered) {
@@ -2150,7 +2347,7 @@ index 338178e75c..984a81c65b 100644
    // If not collapsed, then we shouldn't be in or entering the expand on hover
    // state.
    if (!state_controller_->ShouldDisplayVerticalTabs() ||
-@@ -996,6 +1320,18 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+@@ -996,6 +1308,18 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
      return;
    }
  
@@ -2169,7 +2366,7 @@ index 338178e75c..984a81c65b 100644
    if (suppress_expand_on_hover_ && !IsCollapseButtonHovered()) {
      suppress_expand_on_hover_ = false;
    }
-@@ -1026,21 +1362,52 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+@@ -1026,21 +1350,61 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
    // hover state or exit it if already expanded. We evaluate this after the
    // locks because IsFrameActive can also return false when a WebUI bubble is
    // open.
@@ -2211,6 +2408,15 @@ index 338178e75c..984a81c65b 100644
  
    if (!should_expand) {
      if (is_expanded_on_hover_ && keep_current_state_lock_count_ == 0) {
++      // Norte: o compositor pode devolver o foco antes de entregar a
++      // entrada do ponteiro. Nesse intervalo a posição ainda é da janela
++      // anterior. Preserve a folga já iniciada, sem reiniciar o relógio.
++      if (!hovered.has_value() && !folga_acabou_ &&
++          mouse_exit_timer_.IsRunning() &&
++          state_controller_->IsExpandOnHoverEnabled() &&
++          navegador::espacos::MostrarNaBorda(Perfil())) {
++        return;
++      }
 +      // navegador: com "abrir inteira", termina de abrir e conta a folga
 +      // antes de recolher, venha o pedido de onde vier.
 +      if (!folga_acabou_ && navegador::espacos::AbrirInteira(Perfil()) &&
@@ -2224,7 +2430,7 @@ index 338178e75c..984a81c65b 100644
        AnimateExpandOnHover(/*expand=*/false);
      } else {
        ResetExpandOnHoverTimers();
-@@ -1058,13 +1425,20 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+@@ -1058,13 +1422,20 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
          hover_card_controller()->GetHoverCardHideLock();
    }
  
@@ -2246,7 +2452,7 @@ index 338178e75c..984a81c65b 100644
         (GetFocusManager() && Contains(GetFocusManager()->GetFocusedView())));
  
    if (!should_expand || is_expanded_on_hover_) {
-@@ -1141,8 +1515,17 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
+@@ -1141,8 +1512,17 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
  void VerticalTabStripRegionView::AnimateExpandOnHover(bool expand) {
    is_expanded_on_hover_ = expand;
    ResetExpandOnHoverTimers();
@@ -2343,23 +2549,10 @@ index 5c8d5a6d20..e258a6b300 100644
  };
  
 diff --git i/chrome/browser/ui/views/location_bar/location_bar_view.cc w/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index 5a4f868185..bd06f8557a 100644
+index 5a4f868185..e91f9fb588 100644
 --- i/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ w/chrome/browser/ui/views/location_bar/location_bar_view.cc
-@@ -4,6 +4,12 @@
- 
- #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
- 
-+#include "base/strings/escape.h"
-+#include "components/url_formatter/url_formatter.h"
-+#include "ui/compositor/scoped_layer_animation_settings.h"
-+#include "ui/gfx/animation/animation.h"
-+#include "ui/gfx/animation/tween.h"
-+
- #include <algorithm>
- #include <memory>
- #include <ranges>
-@@ -80,6 +86,7 @@
+@@ -80,6 +80,7 @@
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_webui_content.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
  #include "chrome/browser/ui/views/page_action/page_action_container_view.h"
@@ -2367,7 +2560,7 @@ index 5a4f868185..bd06f8557a 100644
  #include "chrome/browser/ui/views/page_action/page_action_view_params.h"
  #include "chrome/browser/ui/views/page_info/page_info_bubble_specification.h"
  #include "chrome/browser/ui/views/page_info/page_info_bubble_view.h"
-@@ -120,6 +127,7 @@
+@@ -120,6 +121,7 @@
  #include "content/public/browser/render_widget_host_view.h"
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/web_contents_observer.h"
@@ -2375,22 +2568,25 @@ index 5a4f868185..bd06f8557a 100644
  #include "services/device/public/cpp/device_features.h"
  #include "third_party/metrics_proto/omnibox_event.pb.h"
  #include "third_party/skia/include/core/SkColor.h"
-@@ -180,6 +188,14 @@ int IncrementalMinimumWidth(const views::View* view) {
+@@ -139,6 +141,7 @@
+ #include "ui/compositor/paint_recorder.h"
+ #include "ui/events/event.h"
+ #include "ui/gfx/animation/slide_animation.h"
++#include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+ #include "ui/gfx/image/image.h"
+@@ -180,6 +183,9 @@ int IncrementalMinimumWidth(const views::View* view) {
  // The padding between the content setting icons and other trailing decorations.
  constexpr int kContentSettingIntraItemPadding = 8;
  
-+// navegador: recuo a mais do ícone da barra com foco, pra ficar na coluna dos
-+// ícones das sugestões (pop-up rente à barra + margem de 6 das linhas).
++// Norte: a lupa da nova aba fica alinhada aos ícones das sugestões.
 +constexpr int kRecuoDasSugestoes = 12;
-+
-+// navegador: tempo do ícone do site aparecendo no lado novo (ele troca de
-+// lado com o foco).
-+constexpr base::TimeDelta kIconeTrocandoDeLado = base::Milliseconds(150);
 +
  // Capsule dimensions and padding for the elevated page action toolbar.
  constexpr int kPageActionCapsuleEdgePadding = 2;
  constexpr int kPageActionCapsuleVerticalPadding = 2;
-@@ -292,6 +308,10 @@ LocationBarView::~LocationBarView() {
+@@ -292,6 +298,10 @@ LocationBarView::~LocationBarView() {
  }
  
  void LocationBarView::Init() {
@@ -2401,19 +2597,40 @@ index 5a4f868185..bd06f8557a 100644
    TRACE_EVENT0("omnibox", "LocationBarView::Init");
    static bool has_logged_startup_to_init = false;
    if (!has_logged_startup_to_init) {
-@@ -805,7 +825,11 @@ void LocationBarView::Layout(PassKey) {
-   //  - The popup is open, and it isn't the full WebUI popup.
-   //  - The location icon view does *not* display a label.
-   //  - The selected keyword view is *not* visible.
-+  // navegador: com foco o ícone e o texto já vão pro lugar de quando as
-+  // sugestões abrem. Antes andavam duas vezes: ao apertar o clique (foco) e
-+  // de novo ao soltar (sugestões).
-   const bool should_indent = (ShouldUsePopupOpenAppearance() ||
-+                              omnibox_view_->HasFocus() ||
-                               omnibox_feature_configs::AdjustOmniboxIndent()
-                                   .Get()
-                                   .indent_input_when_popup_closed) &&
-@@ -813,6 +837,10 @@ void LocationBarView::Layout(PassKey) {
+@@ -475,6 +485,11 @@ void LocationBarView::Init() {
+   std::vector<actions::ActionItem*> page_action_items = {};
+   if (browser_) {
+     page_action_items = page_actions::GetActivePageActionItems(*browser_);
++    // Norte: instalar apps continua disponível no menu. A barra não cria
++    // o botão nem reserva espaço para a sugestão de instalação.
++    std::erase_if(page_action_items, [](actions::ActionItem* item) {
++      return item->GetActionId() == kActionInstallPwa;
++    });
+   }
+ 
+   static constexpr int kBetweenIconSpacing = 8;
+@@ -795,24 +810,17 @@ void LocationBarView::Layout(PassKey) {
+   int text_left = GetLayoutConstant(
+       LayoutConstant::kLocationBarLeadingDecorationInnerPadding);
+ 
+-  // Apply indentation to align the omnibox input icon and the text with those
+-  // of the suggestions in the popup. However, there are two exceptions where
+-  // aligning the omnibox icon and text with the suggestions is not possible:
+-  //  - If the location icon view displays text, e.g., SSL certificate error on
+-  //    https://expired.badssl.com.
+-  //  - If a selected keyword label is visible, e.g., "Search History".
+-  // Indent the icon and the text when all of the following conditions are met:
+-  //  - The popup is open, and it isn't the full WebUI popup.
+-  //  - The location icon view does *not* display a label.
+-  //  - The selected keyword view is *not* visible.
+-  const bool should_indent = (ShouldUsePopupOpenAppearance() ||
+-                              omnibox_feature_configs::AdjustOmniboxIndent()
+-                                  .Get()
+-                                  .indent_input_when_popup_closed) &&
++  // Norte: o foco não muda a posição dos controles nem a do endereço.
++  // Só a lupa da nova aba fica à esquerda, na coluna das sugestões.
++  const bool should_indent = !GetLocationBarModel()->ShouldDisplayURL() &&
+                              !location_icon_view_->ShouldShowLabel() &&
                               !ShouldShowKeywordBubble();
    if (should_indent) {
      icon_left += GetLayoutConstant(LayoutConstant::kLocationBarInputIconIndent);
@@ -2424,7 +2641,7 @@ index 5a4f868185..bd06f8557a 100644
      icon_left += omnibox_feature_configs::AdjustOmniboxIndent()
                       .Get()
                       .input_icon_indent_offset;
-@@ -860,6 +888,7 @@ void LocationBarView::Layout(PassKey) {
+@@ -860,6 +868,7 @@ void LocationBarView::Layout(PassKey) {
                                        permission_dashboard_view_);
    }
  
@@ -2432,7 +2649,7 @@ index 5a4f868185..bd06f8557a 100644
    if (ShouldShowKeywordBubble()) {
      location_icon_view_->SetVisible(false);
      leading_decorations.AddDecoration(
-@@ -869,14 +898,25 @@ void LocationBarView::Layout(PassKey) {
+@@ -869,14 +878,22 @@ void LocationBarView::Layout(PassKey) {
    } else if (location_icon_view_->GetShowText() &&
               !ShouldChipOverrideLocationIcon()) {
      location_icon_view_->SetVisible(true);
@@ -2448,10 +2665,7 @@ index 5a4f868185..bd06f8557a 100644
 -    leading_decorations.AddDecoration(vertical_padding, location_height, false,
 -                                      0, /*intra_item_padding=*/0, icon_left,
 -                                      location_icon_view_);
-+    // navegador: sem foco, o ícone do site vai pro fim da caixa (onde o Dia
-+    // põe o "...") e o domínio começa na borda; com foco ele volta pra
-+    // esquerda, alinhado com as sugestões.
-+    if (omnibox_view_->HasFocus()) {
++    if (should_indent) {
 +      leading_decorations.AddDecoration(vertical_padding, location_height,
 +                                        false, 0, /*intra_item_padding=*/0,
 +                                        icon_left, location_icon_view_);
@@ -2461,47 +2675,19 @@ index 5a4f868185..bd06f8557a 100644
    } else {
      location_icon_view_->SetVisible(false);
    }
-@@ -889,6 +929,26 @@ void LocationBarView::Layout(PassKey) {
+@@ -889,7 +906,10 @@ void LocationBarView::Layout(PassKey) {
            /*max_fraction=*/0, intra_item_padding, edge_padding, view);
      }
    };
+-
 +  if (icone_do_site_no_fim) {
 +    add_trailing_decoration(location_icon_view_, /*intra_item_padding=*/0,
 +                            /*edge_padding=*/trailing_decorations_edge_padding);
 +  }
-+  // navegador: trocando de lado, o ícone aparece no lugar novo esmaecendo, em
-+  // vez de pular de uma ponta à outra da caixa. A opacidade de destino é a
-+  // do RefreshBackground (acesa com foco, só no hover sem).
-+  if (icone_do_site_no_fim != icone_no_fim_) {
-+    icone_no_fim_ = icone_do_site_no_fim;
-+    ui::Layer* const camada = location_icon_view_->layer();
-+    if (camada && location_icon_view_->GetVisible() && GetWidget() &&
-+        GetWidget()->IsVisible() && !gfx::Animation::PrefersReducedMotion()) {
-+      const float alvo = camada->GetTargetOpacity();
-+      camada->SetOpacity(0.0f);
-+      ui::ScopedLayerAnimationSettings esmaecer(camada->GetAnimator());
-+      esmaecer.SetTransitionDuration(kIconeTrocandoDeLado);
-+      esmaecer.SetTweenType(gfx::Tween::EASE_OUT);
-+      camada->SetOpacity(alvo);
-+    }
-+  }
- 
    if (features::IsPageActionsElevatedToolbarEnabled()) {
      if (page_action_container_ && page_action_container_->GetVisible()) {
-@@ -1074,6 +1134,12 @@ void LocationBarView::Update(WebContents* contents) {
-   } else {
-     omnibox_view_->Update();
-   }
-+  // navegador: o Update repôs o texto parado; com o mouse ainda em cima,
-+  // volta o URL inteiro (já com o endereço novo).
-+  endereco_inteiro_ = false;
-+  if (IsMouseHovered()) {
-+    MostrarEnderecoInteiro(true);
-+  }
- 
-   // Ensures that the page action updates is performed after the omnibox update.
-   // So we can determine whether page actions should be hidden or not.
-@@ -1438,8 +1504,16 @@ void LocationBarView::RefreshBackground() {
+       const bool is_capsule_active = page_action_container_->IsCapsuleActive();
+@@ -1438,8 +1458,16 @@ void LocationBarView::RefreshBackground() {
      border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
    }
  
@@ -2518,7 +2704,7 @@ index 5a4f868185..bd06f8557a 100644
    } else {
      SetBackground(CreateRoundRectBackground(
          background_color_, border_color, size(),
-@@ -1455,6 +1529,43 @@ void LocationBarView::RefreshBackground() {
+@@ -1455,6 +1483,42 @@ void LocationBarView::RefreshBackground() {
    // as the omnibox.
    permission_dashboard_view_->SetDividerBackgroundColor(background_color_);
  
@@ -2548,10 +2734,9 @@ index 5a4f868185..bd06f8557a 100644
 +      }
 +      const auto* acao = views::AsViewClass<page_actions::PageActionView>(icone);
 +      const bool sempre_acesa =
-+          (icone == site && location_icon_view_->GetShowText()) ||
++          (icone == site && (location_icon_view_->GetShowText() ||
++                             location_icon_view_->IsBubbleShowing())) ||
 +          (acao && acao->GetActionId() == kActionZoomNormal);
-+      // Pelo destino: sem cortar o esmaecer do ícone trocando de lado
-+      // (Layout), que já vai pra este valor.
 +      const float valor = sempre_acesa ? 1.0f : acesos;
 +      if (icone->layer()->GetTargetOpacity() != valor) {
 +        icone->layer()->SetOpacity(valor);
@@ -2562,7 +2747,17 @@ index 5a4f868185..bd06f8557a 100644
    SchedulePaint();
  }
  
-@@ -1593,6 +1704,13 @@ void LocationBarView::OnPageInfoBubbleClosed(
+@@ -1575,6 +1639,9 @@ void LocationBarView::OnPageInfoBubbleClosed(
+     views::Widget::ClosedReason closed_reason,
+     bool reload_prompt) {
+   location_icon_view_->MaybeAnimateIcon(false);
++  if (IsDrawn()) {
++    RefreshBackground();
++  }
+ 
+   // If we're closing the bubble because the user pressed ESC or because the
+   // user clicked Close (rather than the user clicking directly on something
+@@ -1593,6 +1660,13 @@ void LocationBarView::OnPageInfoBubbleClosed(
  }
  
  void LocationBarView::FocusSearch() {
@@ -2576,27 +2771,7 @@ index 5a4f868185..bd06f8557a 100644
    // This is called by keyboard accelerator, so it's user-initiated.
    FocusLocation(/*is_user_initiated=*/true, /*clear_focus_if_failed=*/false);
    if (IsFullWebUiOmniboxReady()) {
-@@ -2147,6 +2265,10 @@ void LocationBarView::OnOmniboxFocused() {
-   // the omnibox is intentional, snapping is better than transitioning here.
-   hover_animation_.Reset();
-   RefreshBackground();
-+  // navegador: o ícone do site troca de lado com o foco; o texto agora é o
-+  // de edição, não o do hover.
-+  InvalidateLayout();
-+  endereco_inteiro_ = false;
- 
-   // The AI mode page action should only be visible when the omnibox
-   // is focused, so if there is a change in focus, refresh the icon.
-@@ -2173,6 +2295,8 @@ void LocationBarView::OnOmniboxBlurred() {
-   RefreshAiModePageAction();
- 
-   location_icon_view_->Update(false, false);
-+  // navegador: o ícone do site troca de lado com o foco.
-+  InvalidateLayout();
- }
- 
- bool LocationBarView::IsFullWebUiOmniboxReady() const {
-@@ -2181,6 +2305,13 @@ bool LocationBarView::IsFullWebUiOmniboxReady() const {
+@@ -2181,6 +2255,13 @@ bool LocationBarView::IsFullWebUiOmniboxReady() const {
  }
  
  void LocationBarView::OnOmniboxHovered(bool is_hovering) {
@@ -2610,70 +2785,36 @@ index 5a4f868185..bd06f8557a 100644
    if (is_hovering) {
      // Only show the hover animation when omnibox is in unfocused steady state.
      if (!omnibox_view_->HasFocus()) {
-@@ -2189,6 +2320,33 @@ void LocationBarView::OnOmniboxHovered(bool is_hovering) {
-   } else {
-     hover_animation_.Hide();
-   }
-+  MostrarEnderecoInteiro(is_hovering);
-+}
-+
-+void LocationBarView::MostrarEnderecoInteiro(bool mostrar) {
-+  OmniboxEditModel* model = GetOmniboxController()->edit_model();
-+  const GURL url = GetLocationBarModel()->GetURL();
-+  mostrar = mostrar && !omnibox_view_->HasFocus() &&
-+            !model->user_input_in_progress() && url.SchemeIsHTTPOrHTTPS() &&
-+            !is_popup_mode_;
-+  if (mostrar == endereco_inteiro_) {
-+    return;
-+  }
-+  endereco_inteiro_ = mostrar;
-+  if (mostrar) {
-+    // Domínio claro e o resto apagado (o EmphasizeURLComponents faz isso).
-+    omnibox_view_->SetWindowTextAndCaretPos(
-+        url_formatter::FormatUrl(
-+            url,
-+            url_formatter::kFormatUrlOmitDefaults |
-+                url_formatter::kFormatUrlOmitHTTPS |
-+                url_formatter::kFormatUrlOmitTrivialSubdomains,
-+            base::UnescapeRule::NORMAL, nullptr, nullptr, nullptr),
-+        0, /*update_popup=*/false, /*notify_text_changed=*/false);
-+    omnibox_view_->EmphasizeURLComponents();
-+  } else {
-+    omnibox_view_->RevertAll();
-+  }
+@@ -2371,8 +2452,15 @@ bool LocationBarView::ShowPageInfoDialog() {
+ 
+   DCHECK(GetWidget());
+ 
++  // Norte: o clique direto deve usar a mesma âncora dos demais pedidos
++  // de informações do site. Barras avulsas podem não ter navegador.
++  auto config = browser_ && !is_popup_mode_
++                    ? bubble_anchor_util::GetPageInfoAnchorConfiguration(browser_)
++                    : bubble_anchor_util::AnchorConfiguration{};
+   std::unique_ptr<PageInfoBubbleSpecification> specification =
+-      PageInfoBubbleSpecification::Builder(views::BubbleAnchor(this),
++      PageInfoBubbleSpecification::Builder(config.anchor.IsNull()
++                                               ? views::BubbleAnchor(this)
++                                               : config.anchor,
+                                            GetWidget()->GetNativeWindow(),
+                                            contents, entry->GetVirtualURL())
+           .AddInitializedCallback(
+@@ -2385,8 +2473,11 @@ bool LocationBarView::ShowPageInfoDialog() {
+           .Build();
+   views::BubbleDialogDelegateView* const bubble =
+       PageInfoBubbleView::CreatePageInfoBubble(std::move(specification));
+-  bubble->SetHighlightedElement(kLocationIconElementId);
++  bubble->SetHighlightedElement(
++      config.highlighted_element.value_or(kLocationIconElementId));
++  bubble->SetArrow(config.bubble_arrow);
+   bubble->GetWidget()->Show();
++  RefreshBackground();
+   return true;
  }
  
- void LocationBarView::OnTouchUiChanged() {
-diff --git i/chrome/browser/ui/views/location_bar/location_bar_view.h w/chrome/browser/ui/views/location_bar/location_bar_view.h
-index 856d9d7c66..7f9e613e04 100644
---- i/chrome/browser/ui/views/location_bar/location_bar_view.h
-+++ w/chrome/browser/ui/views/location_bar/location_bar_view.h
-@@ -286,6 +286,10 @@ class LocationBarView
-   // |is_hovering| should be true when mouse is in omnibox; false when exited.
-   void OnOmniboxHovered(bool is_hovering);
- 
-+  // navegador: com o mouse em cima (sem foco), o endereço mostra o URL
-+  // inteiro, sem o esquema, como o Dia; ao sair volta pro "domínio / título".
-+  void MostrarEnderecoInteiro(bool mostrar);
-+
-   // LocationBar:
-   void SetPermissionPromptShowing(bool showing) override;
-   void UpdateFocusBehavior(bool toolbar_visible) override;
-@@ -628,6 +632,14 @@ class LocationBarView
- 
-   bool is_initialized_ = false;
- 
-+  // navegador: o texto da barra é o URL inteiro do hover (ver
-+  // MostrarEnderecoInteiro).
-+  bool endereco_inteiro_ = false;
-+
-+  // navegador: o ícone do site está no fim da caixa (sem foco); muda com o
-+  // foco e o Layout esmaece a troca.
-+  bool icone_no_fim_ = true;
-+
-   SkColor background_color_ = gfx::kPlaceholderColor;
- 
-   // The focus manager associated with this view. The focus manager is expected
 diff --git i/chrome/browser/ui/views/omnibox/omnibox_placeholder_util.cc w/chrome/browser/ui/views/omnibox/omnibox_placeholder_util.cc
 index 66378d0ace..bb182dbc09 100644
 --- i/chrome/browser/ui/views/omnibox/omnibox_placeholder_util.cc
@@ -2694,16 +2835,26 @@ index 66378d0ace..bb182dbc09 100644
      // Suppress the hint text while the AIM popup is displayed or in deferred
      // transition.
 diff --git i/chrome/browser/ui/views/omnibox/omnibox_view_views.cc w/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
-index 6d919ced44..6b6f549a3b 100644
+index 6d919ced44..9b4ebc4508 100644
 --- i/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
 +++ w/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
-@@ -1588,6 +1588,15 @@ bool OmniboxViewViews::OnMouseDragged(const ui::MouseEvent& event) {
+@@ -1570,7 +1570,9 @@ bool OmniboxViewViews::OnMousePressed(const ui::MouseEvent& event) {
+     } else if (event.GetClickCount() == 2 && event.IsLeftMouseButton()) {
+       // If the user double clicked and we unelided between the first and second
+       // click, offset double click.
+-      if (next_double_click_selection_len_ != 0) {
++      // Norte: só compense o prefixo se ele realmente voltou ao campo.
++      if (next_double_click_selection_len_ != 0 &&
++          GetText() == controller()->client()->GetFormattedFullURL()) {
+         SetSelectedRange(gfx::Range(next_double_click_selection_offset_,
+                                     next_double_click_selection_offset_ +
+                                         next_double_click_selection_len_));
+@@ -1588,6 +1590,14 @@ bool OmniboxViewViews::OnMouseDragged(const ui::MouseEvent& event) {
      return true;
    }
  
-+  // navegador: no clique que dá o foco o texto anda (o ícone do site troca
-+  // de lado e as sugestões abrem no aperto); um tremido do mouse antes de
-+  // soltar selecionava um pedaço do endereço em vez dele inteiro.
++  // Norte: um movimento abaixo do limiar de arrasto ainda é o clique
++  // que seleciona todo o endereço.
 +  if (select_all_on_mouse_release_ &&
 +      !ExceededDragThreshold(event.root_location() -
 +                             GetLastClickRootLocation())) {
@@ -2713,7 +2864,7 @@ index 6d919ced44..6b6f549a3b 100644
    if (HasTextBeingDragged()) {
      if (auto* popup_closer = controller()->client()->GetOmniboxPopupCloser()) {
        popup_closer->CloseWithReason(omnibox::PopupCloseReason::kTextDrag);
-@@ -2676,10 +2685,10 @@ void OmniboxViewViews::PerformDrop(
+@@ -2676,10 +2686,8 @@ void OmniboxViewViews::PerformDrop(
  }
  
  void OmniboxViewViews::UpdatePlaceholderTextColor() {
@@ -2721,9 +2872,7 @@ index 6d919ced44..6b6f549a3b 100644
 -      omnibox::ShouldUseDimPlaceholderColor(location_bar_view_)
 -          ? kColorOmniboxForegroundDisabled
 -          : kColorOmniboxText);
-+  // navegador: o texto de exemplo sempre apagado. Na cor do texto (o
-+  // Chromium faz assim com o buscador padrão), na nova aba ele se lia como o
-+  // "domínio / título" de uma página aberta.
++  // Norte: mantenha o exemplo discreto mesmo com o campo em foco.
 +  SetPlaceholderTextColorId(kColorOmniboxForegroundDisabled);
  }
  
@@ -2825,23 +2974,24 @@ index a94d733d8c..e25b2f0a9a 100644
                                         is_ephemeral_);
    }
 diff --git i/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc w/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
-index e720d5df81..02735ce438 100644
+index e720d5df81..4d7f319031 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
-@@ -4,6 +4,12 @@
+@@ -4,6 +4,13 @@
  
  #include "chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.h"
  
 +#include "chrome/browser/ui/views/tabs/common/tab_view.h"
 +#include "components/tabs/public/tab_interface.h"
 +#include "navegador/browser/containers/fixos.h"
++#include "navegador/browser/ui/fixos.h"
 +#include "navegador/browser/ui/visual.h"
 +#include "ui/views/view_utils.h"
 +
  #include <algorithm>
  
  #include "chrome/browser/ui/layout_constants.h"
-@@ -18,12 +24,21 @@
+@@ -18,12 +25,21 @@
  #include "ui/views/view.h"
  
  namespace {
@@ -2865,7 +3015,7 @@ index e720d5df81..02735ce438 100644
  }  // namespace
  
  TabGroupViewVerticalLayout::TabGroupViewVerticalLayout() = default;
-@@ -55,24 +70,10 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+@@ -55,24 +71,10 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
          GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding));
    }
  
@@ -2893,7 +3043,7 @@ index e720d5df81..02735ce438 100644
    }
  
    header_bounds.set_y(height);
-@@ -83,12 +84,20 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+@@ -83,12 +85,20 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
      header_bounds.set_width(size_bounds.width().value() - header_bounds.x());
    }
  
@@ -2919,7 +3069,7 @@ index e720d5df81..02735ce438 100644
    width = std::max(width, header_bounds.width() + header_bounds.x());
  
    // If the tab strip is not collapsed then the group line is below and left
-@@ -110,6 +119,16 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+@@ -110,8 +120,26 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
    // Layout children in order. Children will have their preferred height and
    // fill available width.
    for (auto* child : children) {
@@ -2935,7 +3085,31 @@ index e720d5df81..02735ce438 100644
 +    }
      gfx::Rect bounds = gfx::Rect(child->GetPreferredSize(size_bounds));
  
++    // Norte: empresta à prévia dos fixados uma vaga do próprio layout.
++    // A aba que sai continua desenhável para o cartão que segue o mouse.
++    using navegador::fixos::Reserva;
++    const auto reserva = navegador::fixos::ReservaNaLista(child);
++    const int passo = bounds.height() + kTabVerticalPadding;
++    if (reserva == Reserva::kAntes) {
++      height += passo;
++    }
      auto drag_data = TabGroupView().GetVisualDataForDraggedView(*child);
+     CHECK(!drag_data || !drag_data->should_hide);
+     bounds.set_y(drag_data ? drag_data->offset.y() : height);
+@@ -133,7 +161,12 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+       bounds.set_width(size_bounds.width().value() - bounds.x());
+     }
+     layouts.child_layouts.emplace_back(child, child->GetVisible(), bounds);
+-    height += bounds.height() + kTabVerticalPadding;
++    if (reserva != Reserva::kRetirar) {
++      height += passo;
++    }
++    if (reserva == Reserva::kDepois) {
++      height += passo;
++    }
+     width = std::max(width, bounds.width() + bounds.x());
+   }
+   // Remove excess padding.
 diff --git i/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc w/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc
 index 519b66f259..cae7e89a10 100644
 --- i/chrome/browser/ui/views/tabs/common/unpinned_tab_container_view.cc
@@ -3252,62 +3426,25 @@ index 0e37a3aff2..ce4c1bc399 100644
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
    registry->RegisterBooleanPref(
        prefs::kShowManagedBookmarksInBookmarkBar, true,
-diff --git i/components/omnibox/browser/location_bar_model_delegate.cc w/components/omnibox/browser/location_bar_model_delegate.cc
-index ec0eddc10f..b0000f8f6b 100644
---- i/components/omnibox/browser/location_bar_model_delegate.cc
-+++ w/components/omnibox/browser/location_bar_model_delegate.cc
-@@ -9,7 +9,13 @@ bool LocationBarModelDelegate::ShouldPreventElision() {
- }
- 
- bool LocationBarModelDelegate::ShouldTrimDisplayUrlAfterHostName() const {
--  return false;
-+  // navegador: parada, a barra mostra só o domínio (como o Dia); ao clicar,
-+  // o endereço inteiro volta pra editar.
-+  return true;
-+}
-+
-+std::u16string LocationBarModelDelegate::GetPageTitleForDisplay() const {
-+  return std::u16string();
- }
- 
- bool LocationBarModelDelegate::ShouldDisplayURL() const {
-diff --git i/components/omnibox/browser/location_bar_model_delegate.h w/components/omnibox/browser/location_bar_model_delegate.h
-index d5c6d18f92..6cf329c54f 100644
---- i/components/omnibox/browser/location_bar_model_delegate.h
-+++ w/components/omnibox/browser/location_bar_model_delegate.h
-@@ -47,6 +47,10 @@ class LocationBarModelDelegate {
-   // display URL.
-   virtual bool ShouldTrimDisplayUrlAfterHostName() const;
- 
-+  // navegador: título da página pra barra parada ("domínio / título", como
-+  // no Dia). Vazio = só o domínio.
-+  virtual std::u16string GetPageTitleForDisplay() const;
-+
-   // Returns whether the URL for the current navigation entry should be
-   // in the location bar.
-   virtual bool ShouldDisplayURL() const;
 diff --git i/components/omnibox/browser/location_bar_model_impl.cc w/components/omnibox/browser/location_bar_model_impl.cc
-index 5445f8e535..74e9370b26 100644
+index 5445f8e535..926341ec26 100644
 --- i/components/omnibox/browser/location_bar_model_impl.cc
 +++ w/components/omnibox/browser/location_bar_model_impl.cc
-@@ -158,6 +158,17 @@ std::u16string LocationBarModelImpl::GetFormattedURL(
-   // a real problem, we could perhaps try to keep some sort of different "elided
-   // visible URL" where editing affects and reloads the "real underlying URL",
-   // but this seems very tricky for little gain.
-+  // navegador: parada, "domínio / título" (como no Dia). Só no texto de
-+  // exibição (o que corta depois do domínio): o endereço completo, que é o
-+  // que vai pra edição e pra cópia ao focar, fica sem o título.
-+  if ((format_types & url_formatter::kFormatUrlTrimAfterHost) &&
-+      delegate_->ShouldTrimDisplayUrlAfterHostName()) {
-+    const std::u16string titulo = delegate_->GetPageTitleForDisplay();
-+    if (!titulo.empty()) {
-+      return gfx::TruncateString(formatted_text + u" / " + titulo,
-+                                 max_url_display_chars_, gfx::CHARACTER_BREAK);
-+    }
+@@ -117,6 +117,14 @@ std::u16string LocationBarModelImpl::GetFormattedURL(
+ 
+   GURL url(GetURL());
+ 
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
++  // Norte: HTTP fica explícito tanto na exibição quanto na edição. O
++  // formatador do Chromium já omite HTTPS e o www trivial na exibição.
++  if (url.SchemeIs(url::kHttpScheme)) {
++    format_types &= ~url_formatter::kFormatUrlOmitHTTP;
 +  }
-   return gfx::TruncateString(formatted_text, max_url_display_chars_,
-                              gfx::CHARACTER_BREAK);
- }
++#endif
++
+ #if BUILDFLAG(IS_IOS)
+   // On iOS, the blob: display URLs should be simply the domain name. However,
+   // url_formatter parses everything past blob: as path, not domain, so swap
 diff --git i/content/browser/web_contents/aura/gesture_nav_simple.cc w/content/browser/web_contents/aura/gesture_nav_simple.cc
 index d893ffb43d..b4d3274dc2 100644
 --- i/content/browser/web_contents/aura/gesture_nav_simple.cc

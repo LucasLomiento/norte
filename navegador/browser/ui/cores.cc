@@ -345,7 +345,7 @@ class Barra : public ui::ColorProviderKey::InitializerSupplier {
         color_utils::BlendTowardMaxContrast(cor_, 0x16)};
     mixer[kColorToolbarText] = {texto};
     mixer[kColorOmniboxText] = {texto};
-    // O tom apagado do "domínio / título" com pelo menos 3:1 sobre a cor do
+    // O tom apagado do caminho da URL com pelo menos 3:1 sobre a cor do
     // site (0x99 fixo dava 2,84:1 no vermelho). Mais que isso, nas cores
     // médias os dois tons quase se igualam.
     mixer[kColorOmniboxTextDimmed] = {Apagado(texto, cor_, 3.0f)};

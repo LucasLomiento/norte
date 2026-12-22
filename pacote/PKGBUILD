@@ -10,7 +10,7 @@
 # com replaces/conflicts/provides=navegador.
 pkgname=navegador
 pkgver=158.0.8127.107
-pkgrel=74
+pkgrel=78
 pkgdesc="Norte: navegador em cima do Chromium, com abas na lateral, espaços e containers"
 provides=(norte)
 arch=(x86_64)

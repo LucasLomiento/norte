@@ -26,6 +26,13 @@ class View;
 
 namespace navegador::fixos {
 
+// Durante a passagem pelo divisor, a própria lista de abas abre (ou cede)
+// uma vaga sem mover a aba no modelo até o botão do mouse ser solto.
+enum class Reserva { kNenhuma, kAntes, kDepois, kRetirar };
+Reserva ReservaNaLista(const views::View* linha);
+// Ao passar da última aba, o botão Nova aba acompanha o cartão.
+int AlturaMinimaNoArrasto(const views::View* lateral);
+
 // Põe a área dentro do `tab_strip_view` (o TabStripView da lateral, cujo
 // layout acha a área pelo id visual::kIdAreaDeFixos).
 void AdicionarArea(views::View* tab_strip_view, BrowserWindowInterface* browser);

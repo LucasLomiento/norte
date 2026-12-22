@@ -7,6 +7,8 @@ source_set("ui") {
   sources = [
     "aba_nova.cc",
     "aba_nova.h",
+    "arrasto_dos_fixos.cc",
+    "arrasto_dos_fixos.h",
     "atalhos.cc",
     "atalhos.h",
     "ativa_fora.cc",

@@ -380,6 +380,23 @@ std::string Favoritar(Profile* profile,
   return site.id;
 }
 
+bool MoverParaQuadroVazio(Profile* profile, std::string_view id) {
+  ScopedDictPrefUpdate update(Prefs(profile), kFixosPref);
+  std::string espaco;
+  const auto origem = Achar(update.Get(), id, &espaco);
+  if (!origem || !SiteDe((*origem->lista)[origem->indice])) {
+    return false;
+  }
+  const std::string chave = ChaveDosFavoritos(espaco);
+  if (const auto* lista = update->FindList(chave); lista && !lista->empty()) {
+    return false;
+  }
+  base::Value site = std::move((*origem->lista)[origem->indice]);
+  origem->lista->erase(origem->lista->begin() + origem->indice);
+  ListaDoEspaco(update.Get(), chave).Append(std::move(site));
+  return true;
+}
+
 bool EFavorito(Profile* profile, std::string_view id) {
   const base::ListValue* lista = nullptr;
   for (auto [chave, valor] : Prefs(profile)->GetDict(kFixosPref)) {
@@ -420,7 +437,8 @@ std::string Fixar(Profile* profile,
                   std::string_view espaco,
                   const GURL& url,
                   std::string_view titulo,
-                  std::string_view pasta) {
+                  std::string_view pasta,
+                  PosicaoNaPasta posicao) {
   const Site site{NovoId("s"), url, std::string(titulo)};
   ScopedDictPrefUpdate update(Prefs(profile), kFixosPref);
   base::ListValue* destino = &ListaDoEspaco(update.Get(), espaco);
@@ -432,7 +450,9 @@ std::string Fixar(Profile* profile,
       }
     }
   }
-  destino->Append(DictDoSite(site));
+  destino->Insert(
+      posicao == PosicaoNaPasta::kInicio ? destino->begin() : destino->end(),
+      base::Value(DictDoSite(site)));
   return site.id;
 }
 
@@ -565,7 +585,8 @@ bool Posicionar(Profile* profile,
 
 bool MoverParaPasta(Profile* profile,
                     std::string_view id,
-                    std::string_view pasta) {
+                    std::string_view pasta,
+                    PosicaoNaPasta posicao) {
   ScopedDictPrefUpdate update(Prefs(profile), kFixosPref);
   std::string espaco;
   std::optional<Lugar> lugar = Achar(update.Get(), id, &espaco);
@@ -595,7 +616,9 @@ bool MoverParaPasta(Profile* profile,
       }
     }
   }
-  destino->Append(std::move(valor));
+  destino->Insert(
+      posicao == PosicaoNaPasta::kInicio ? destino->begin() : destino->end(),
+      std::move(valor));
   return true;
 }
 

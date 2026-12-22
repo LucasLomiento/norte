@@ -46,7 +46,7 @@ cookie components/vector_icons/cookie.icon
 circle-user-round chrome/app/vector_icons/account_circle.icon
 circle-user-round components/vector_icons/account_circle.icon
 key-round components/vector_icons/password_manager.icon
-puzzle components/vector_icons/chrome_extension.icon
+blocks components/vector_icons/chrome_extension.icon
 zoom-in chrome/app/vector_icons/zoom_in.icon
 minus chrome/app/vector_icons/remove.icon
 maximize chrome/app/vector_icons/fullscreen.icon
@@ -332,7 +332,7 @@ thumbs-up-cheio components/vector_icons/thumb_up_filled.icon
 thumbs-down components/vector_icons/thumb_down.icon
 thumbs-down-cheio components/vector_icons/thumb_down_filled.icon
 circle-cheio chrome/app/vector_icons/circle_filled.icon
-puzzle components/vector_icons/chrome_extension_check.icon
-puzzle components/vector_icons/chrome_extension_off.icon
-puzzle components/omnibox/browser/vector_icons/extension_filled.icon
-puzzle components/vector_icons/extension_filled.icon
+blocks components/vector_icons/chrome_extension_check.icon
+blocks components/vector_icons/chrome_extension_off.icon
+blocks components/omnibox/browser/vector_icons/extension_filled.icon
+blocks components/vector_icons/extension_filled.icon

@@ -818,6 +818,24 @@ index e95017e783..822ef799be 100644
    views::LayoutManagerBase* target_layout_manager() {
      return &*target_layout_manager_;
    }
+diff --git i/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc w/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
+index 2d722b7cbe..533c771987 100644
+--- i/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
++++ w/chrome/browser/ui/views/tabs/common/tab_drag_handler.cc
+@@ -290,6 +290,13 @@ TabDragHandler::GetFullySelectedGroups(
+ 
+   std::map<tab_groups::TabGroupId, views::View*> selected_groups;
+   for (const auto& [group_id, dragged_tab_count] : dragged_group_tab_counts) {
++    // Norte: a única aba do espaço continua sendo uma aba. Incluir o
++    // cabeçalho invisível no gesto arrastaria o espaço inteiro e impediria
++    // inclusive soltar essa aba nos fixados.
++    if (selected_tabs.size() == 1 &&
++        tab_strip_model_->GetFocusedGroup() == group_id) {
++      continue;
++    }
+     const auto* group = tab_strip_model_->group_model()->GetTabGroup(group_id);
+     CHECK(group);
+     if (group->tab_count() == dragged_tab_count) {
 diff --git i/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc w/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
 index 997eab88b6..a77eb37253 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
@@ -846,19 +864,20 @@ index 997eab88b6..a77eb37253 100644
  
  bool TabStripCollectionController::IsGroupCollapsed(
 diff --git i/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc w/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-index f016525adc..69af230416 100644
+index f016525adc..2e65a3e56a 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "chrome/browser/ui/views/tabs/common/tab_strip_view_layout.h"
  
++#include "navegador/browser/ui/fixos.h"
 +#include "navegador/browser/ui/visual.h"
 +
  #include <algorithm>
  
  #include "base/logging.h"
-@@ -335,6 +337,34 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+@@ -335,6 +338,34 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
      }
    }
  
@@ -893,6 +912,22 @@ index f016525adc..69af230416 100644
    // Place the tabs separator if visible.
    gfx::Rect separator_bounds;
    if (should_show_separator) {
+@@ -368,8 +399,13 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+                                      unpinned_tabs_scroll_view->GetVisible(),
+                                      unpinned_container_bounds);
+ 
+-  layouts.host_size = gfx::Size(size_bounds.width().value(),
+-                                unpinned_container_bounds.bottom());
++  // Norte: deixar a prévia alcançar o espaço livre depois da última aba.
++  // O contêiner das abas mantém a altura real, sem criar uma rolagem vazia.
++  const int altura = navegador::fixos::AlturaMinimaNoArrasto(tab_strip_view);
++  layouts.host_size = gfx::Size(
++      size_bounds.width().value(),
++      std::max(unpinned_container_bounds.bottom(),
++               std::min(altura, size_bounds.height().value_or(altura))));
+   return layouts;
+ }
+ 
 diff --git i/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc w/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc
 index b86cb48d44..f92af93f24 100644
 --- i/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc

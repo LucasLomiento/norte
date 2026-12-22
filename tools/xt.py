@@ -5,6 +5,7 @@ sessão Wayland do usuário.
   DISPLAY=:77 xt.py move X Y
   DISPLAY=:77 xt.py click X Y [1|2|3|8|9] [shift+ctrl...]  (8 = voltar, 9 = avançar)
   DISPLAY=:77 xt.py drag X1 Y1 X2 Y2   (arrasta com o botão esquerdo)
+  DISPLAY=:77 xt.py down|up            (segura ou solta o botão esquerdo)
   DISPLAY=:77 xt.py scroll X Y up|down|left|right [n]
   DISPLAY=:77 xt.py key ctrl+comma ctrl+alt+Right
   DISPLAY=:77 xt.py key-fast ctrl+alt+c ctrl+alt+c  (interrompe a animação)
@@ -131,6 +132,9 @@ args = sys.argv[1:]
 cmd = args[0]
 if cmd == "move":
     mover(int(args[1]), int(args[2]))
+elif cmd in ("down", "up"):
+    xtst.XTestFakeButtonEvent(d, 1, int(cmd == "down"), 0)
+    flush()
 elif cmd == "click":
     mover(int(args[1]), int(args[2]))
     # Teclas seguradas durante o clique (ex.: "shift" ou "ctrl+shift").
