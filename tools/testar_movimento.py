@@ -368,6 +368,50 @@ def conferir_menu_da_divisao(binario):
             print("OK menu com", n, "painéis", flush=True)
 
 
+def conferir_mouse_espacos(binario):
+    # O X11 numera os botões de voltar e avançar como 8 e 9.
+    voltar, avancar = 8, 9
+
+    def conferir_pagina(cor):
+        atual = tela(620, 411).getpixel((0, 0))
+        assert atual == cor, (atual, cor)
+
+    def clicar(botao, cor, *teclas, x=620, y=411):
+        acao("click", x, y, botao, *teclas)
+        conferir_pagina(cor)
+
+    with paginas() as inicio, navegador(binario, "mouse", "x11", inicio):
+        # Uma cor por espaço. Casa tem também uma página no histórico.
+        acao("click", 490, 200, espera=.5)
+        conferir_pagina(DESTINO)
+        clicar(voltar, FUNDO)
+        clicar(avancar, DESTINO)
+        for cor in (SINAL, FUNDO):
+            acao("key-fast", "ctrl+alt+Right", espera=.5)
+            acao("click", 68, 130 + divisor() - 27, espera=.5)
+            acao("move", 620, 411, espera=.1)
+            if cor == SINAL:
+                acao("key-fast", "m", "q")
+            conferir_pagina(cor)
+
+        clicar(avancar, DESTINO, "alt")  # Parque → Casa
+        clicar(voltar, FUNDO, "alt")     # Casa → Parque
+        clicar(voltar, SINAL, "alt", x=82, y=355)  # Uma só troca na lateral
+        clicar(avancar, FUNDO, x=82, y=355)
+        clicar(voltar, SINAL, "alt", x=520, y=25)
+        acao("key", "ctrl+s")
+        acao("move", 620, 411)
+        # Soltar Alt primeiro não pode voltar no histórico de Casa.
+        acao("key-down", "alt", espera=.03)
+        acao("down", voltar, espera=.03)
+        acao("key-up", "alt", espera=.03)
+        acao("up", voltar)
+        conferir_pagina(DESTINO)
+        clicar(voltar, FUNDO)
+        clicar(avancar, DESTINO)
+    print("OK nos botões laterais com e sem Alt", flush=True)
+
+
 def testar_x11(binario):
     for modo in ("normal", "reduzido", "somente-atalho", "compacto"):
         with paginas() as inicio, navegador(binario, modo, "x11", inicio):
@@ -384,6 +428,7 @@ def testar_x11(binario):
             else:
                 conferir(modo == "reduzido")
     conferir_menu_da_divisao(binario)
+    conferir_mouse_espacos(binario)
 
 
 def captura_wayland():

@@ -448,19 +448,34 @@ index 3416296524..0ace011654 100644
    UpdatePreDiscardResourceUsage(raw_null_contents, discard_reason,
                                  tab_memory_footprint_estimate);
 diff --git i/chrome/browser/sessions/BUILD.gn w/chrome/browser/sessions/BUILD.gn
-index 632a2c262b..f7f01ddf56 100644
+index 632a2c262b..8d44c3c5b7 100644
 --- i/chrome/browser/sessions/BUILD.gn
 +++ w/chrome/browser/sessions/BUILD.gn
-@@ -139,6 +139,7 @@ source_set("impl") {
+@@ -139,10 +139,13 @@ source_set("impl") {
      ]
  
      deps += [
 +      "//navegador/browser/containers",  # navegador
++      "//navegador/browser/sem_ia",  # navegador
        "//chrome/browser:after_startup_task_utils",
        "//chrome/browser/content_settings:content_settings_factory",
        "//chrome/browser/devtools",
+       "//chrome/browser/extensions",
++      "//chrome/browser/history",  # navegador
+       "//chrome/browser/media/webrtc",
+       "//chrome/browser/notifications",
+       "//chrome/browser/page_content_annotations:extraction_service",
+@@ -168,6 +171,8 @@ source_set("impl") {
+       "//chrome/browser/ui/window_feature_controller",
+       "//chrome/browser/ui/window_metadata",
+       "//chrome/browser/web_applications",
++      "//components/favicon/content",  # navegador
++      "//components/history/core/browser",  # navegador
+       "//components/keep_alive_registry",
+       "//components/media_device_salt",
+       "//components/page_content_annotations/content",
 diff --git i/chrome/browser/sessions/session_service_base.cc w/chrome/browser/sessions/session_service_base.cc
-index 59f610ada3..59c743c017 100644
+index 59f610ada3..1a30682320 100644
 --- i/chrome/browser/sessions/session_service_base.cc
 +++ w/chrome/browser/sessions/session_service_base.cc
 @@ -59,6 +59,9 @@
@@ -498,7 +513,18 @@ index 59f610ada3..59c743c017 100644
  
    // Record the association between the SessionStorageNamespaceHandle and the
    // tab.
-@@ -676,6 +697,26 @@ void SessionServiceBase::BuildCommandsForTab(
+@@ -419,6 +440,10 @@ void SessionServiceBase::OnWillSaveCommands() {
+       !command_storage_manager()->pending_commands().empty();
+ }
+ 
++void SessionServiceBase::NavegadorRefazerDepois() {
++  RebuildCommandsIfRequired();
++}
++
+ void SessionServiceBase::OnErrorWritingSessionCommands() {
+   LogSessionServiceWriteErrorEvent(profile_, false);
+   rebuild_on_next_save_ = true;
+@@ -676,6 +701,34 @@ void SessionServiceBase::BuildCommandsForTab(
          sessions::CreatePinnedStateCommand(session_id, true));
    }
  
@@ -521,36 +547,196 @@ index 59f610ada3..59c743c017 100644
 +        sessions::CreateAddTabExtraDataCommand(
 +            session_id, navegador::titulos::kSessionKey, *titulo));
 +  }
++  // navegador: espaço do grupo da aba.
++  if (auto espaco = group ? navegador::containers::EspacoParaSessao(
++                                profile(), group->ToString())
++                          : std::nullopt) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(
++            session_id, navegador::containers::kSessaoEspacoKey, *espaco));
++  }
 +
    // Record the association between the sessionStorage namespace and the tab.
    content::SessionStorageNamespaceHandle* session_storage_namespace =
        tab->GetController().GetDefaultSessionStorageNamespace();
+@@ -858,7 +911,17 @@ void SessionServiceBase::ScheduleCommand(
+   if (!command_storage_manager_->pending_reset() &&
+       command_storage_manager_->commands_since_reset() >= kWritesPerReset &&
+       !is_closing_command) {
+-    ScheduleResetCommands();
++    // navegador: não aqui, no meio do comando. Refazer com uma janela nascendo
++    // (ainda sem abas) tirava ela da conta, e nada dela ia mais pro disco. No
++    // próximo giro ela já está inteira; se uma janela fechar ou o arquivo for
++    // gravado antes, o RebuildCommandsIfRequired de lá refaz.
++    if (!rebuild_on_next_save_) {
++      rebuild_on_next_save_ = true;
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE,
++          base::BindOnce(&SessionServiceBase::NavegadorRefazerDepois,
++                         weak_factory_.GetWeakPtr()));
++    }
+   }
+   DidScheduleCommand();
+ }
+diff --git i/chrome/browser/sessions/session_service_base.h w/chrome/browser/sessions/session_service_base.h
+index f13a8a59eb..c3063a980b 100644
+--- i/chrome/browser/sessions/session_service_base.h
++++ w/chrome/browser/sessions/session_service_base.h
+@@ -347,6 +347,9 @@ class SessionServiceBase : public sessions::CommandStorageManagerDelegate,
+   // Force session commands to be rebuild before next save event.
+   bool rebuild_on_next_save_ = false;
+ 
++  // navegador: a regravação marcada pelo ScheduleCommand.
++  void NavegadorRefazerDepois();
++
+   // Don't send duplicate SetSelectedTabInWindow commands when the selected
+   // tab's index hasn't changed.
+   std::map<SessionID, int> last_selected_tab_in_window_;
 diff --git i/chrome/browser/ui/browser_live_tab_context.cc w/chrome/browser/ui/browser_live_tab_context.cc
-index cfca5cf128..92dc9fa846 100644
+index cfca5cf128..271f85f94e 100644
 --- i/chrome/browser/ui/browser_live_tab_context.cc
 +++ w/chrome/browser/ui/browser_live_tab_context.cc
-@@ -61,6 +61,9 @@
+@@ -34,6 +34,7 @@
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/tab_ui_helper.h"  // navegador
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -61,6 +62,10 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/session_storage_namespace_handle.h"
  #include "content/public/browser/web_contents.h"
 +#include "navegador/browser/containers/containers.h"
 +#include "navegador/browser/containers/fixos.h"
 +#include "navegador/browser/containers/titulos.h"
++#include "navegador/browser/divisao/arvore.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
  
  using content::NavigationController;
-@@ -206,6 +209,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+@@ -69,6 +74,10 @@ using content::WebContents;
+ 
+ namespace {
+ 
++// navegador: a chave da hora de uso da aba na lista de fechadas (ms desde 1970;
++// 0 na que ninguém viu).
++constexpr char kNavegadorUsada[] = "navegador_usada";
++
+ // |app_name| can could be for an app that has been uninstalled. In that
+ // case we don't want to open an app window. Note that |app_name| is also used
+ // for other types of windows like dev tools and we always want to open an
+@@ -206,6 +215,24 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
                &browser_.get())) {
      extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
    }
 +  navegador::containers::AddExtraData(tab->GetContents(), extra_data);
 +  navegador::titulos::AddExtraData(tab->GetContents(), extra_data);
 +  navegador::fixos::AddExtraData(tab->GetContents(), extra_data);
++  // navegador: espaço do grupo da aba, pra "reabrir aba fechada".
++  if (const auto grupo = tab->GetGroup()) {
++    if (auto espaco = navegador::containers::EspacoParaSessao(
++            &profile_.get(), grupo->ToString())) {
++      extra_data[navegador::containers::kSessaoEspacoKey] = *espaco;
++    }
++  }
++  // navegador: quando a aba foi usada, pra ordem do Ctrl+Tab valer na janela
++  // reaberta. A que ninguém viu tem só a hora em que nasceu.
++  const TabUIHelper* const ajudante = TabUIHelper::From(tab);
++  extra_data[kNavegadorUsada] = base::NumberToString(
++      ajudante && ajudante->NuncaVista() ? 0
++                                         : tab->GetContents()
++                                               ->GetLastActiveTime()
++                                               .InMillisecondsSinceUnixEpoch());
  
    return extra_data;
  }
+@@ -363,6 +390,19 @@ sessions::LiveTab* BrowserLiveTabContext::AddRestoredTab(
+       tab_groups::TabGroupSyncServiceFactory::GetForProfile(&profile_.get());
+   CHECK(tab_group_service);
+ 
++  // navegador: ver kNavegadorUsada.
++  base::Time usada_em;
++  base::TimeTicks usada_em_ticks;
++  if (const auto it = tab.extra_data.find(kNavegadorUsada);
++      it != tab.extra_data.end()) {
++    int64_t ms = 0;
++    if (base::StringToInt64(it->second, &ms) && ms >= 0) {
++      usada_em = base::Time::FromMillisecondsSinceUnixEpoch(ms);
++      usada_em_ticks =
++          base::TimeTicks::Now() - (base::Time::Now() - usada_em);
++    }
++  }
++
+   SessionStorageNamespaceHandle* storage_namespace =
+       tab.platform_data
+           ? static_cast<const sessions::ContentPlatformSpecificTabData*>(
+@@ -394,8 +434,8 @@ sessions::LiveTab* BrowserLiveTabContext::AddRestoredTab(
+     // Add the tab to the browser.
+     web_contents = chrome::AddRestoredTab(
+         browser, tab.navigations, tab_index, tab.normalized_navigation_index(),
+-        tab.extension_app_id, group_id, select, tab.pinned, base::TimeTicks(),
+-        base::Time(), storage_namespace, tab.user_agent_override,
++        tab.extension_app_id, group_id, select, tab.pinned, usada_em_ticks,
++        usada_em, storage_namespace, tab.user_agent_override,
+         tab.extra_data,
+         /*from_session_restore=*/false, /*is_active_browser=*/std::nullopt);
+ 
+@@ -406,9 +446,10 @@ sessions::LiveTab* BrowserLiveTabContext::AddRestoredTab(
+       // the visual metadata and save it manually.
+       BrowserLiveTabContext::From(browser)->SetVisualDataForGroup(
+           group_id.value(), tab.group_visual_data.value());
+-      tab_group_service->SaveGroup(
+-          tab_groups::SavedTabGroupUtils::CreateSavedTabGroupFromLocalId(
+-              tab.group.value()));
++      // navegador: sem guardar o grupo no serviço. O grupo é um espaço, que o
++      // Norte já guarda; e guardado ali na primeira aba, as outras da mesma
++      // janela fechada caíam no caminho de "abrir o grupo salvo" e não
++      // voltavam.
+     }
+   } else {
+     std::optional<tab_groups::SavedTabGroup> saved_group =
+@@ -454,7 +495,7 @@ sessions::LiveTab* BrowserLiveTabContext::AddRestoredTab(
+     web_contents = chrome::AddRestoredTab(
+         browser, tab.navigations, insertion_index,
+         tab.normalized_navigation_index(), tab.extension_app_id, group_id,
+-        select, tab.pinned, base::TimeTicks(), base::Time(), storage_namespace,
++        select, tab.pinned, usada_em_ticks, usada_em, storage_namespace,
+         tab.user_agent_override, tab.extra_data,
+         /*from_session_restore=*/false, /*is_active_browser=*/std::nullopt);
+   }
+@@ -510,6 +551,29 @@ void BrowserLiveTabContext::ReconstructSplit(
+   }
+ }
+ 
++// navegador: a divisão de 3 e 4 abas (navegador/browser/divisao). Uma aba já
++// dividida, ou mais painéis do que cabem, fica como está.
++void BrowserLiveTabContext::ReconstruirDivisao(
++    const std::vector<sessions::LiveTab*>& abas,
++    split_tabs::SplitTabId split_id,
++    const split_tabs::SplitTabVisualData& visual_data) {
++  std::vector<int> indices;
++  for (sessions::LiveTab* aba : abas) {
++    const int indice = tab_strip_model_->GetIndexOfWebContents(
++        &static_cast<sessions::ContentLiveTab*>(aba)->GetWebContents());
++    if (indice != TabStripModel::kNoTab &&
++        !tab_strip_model_->GetSplitForTab(indice)) {
++      indices.push_back(indice);
++    }
++  }
++  std::ranges::sort(indices);
++  if (indices.size() >= 2 &&
++      indices.size() <=
++          static_cast<size_t>(navegador::divisao::kMaximoDePaineis)) {
++    tab_strip_model_->RestoreSplit(split_id, indices, visual_data);
++  }
++}
++
+ void BrowserLiveTabContext::CloseTab() {
+   chrome::CloseTab(&*browser_);
+ }
 diff --git i/chrome/browser/ui/browser_tabrestore.cc w/chrome/browser/ui/browser_tabrestore.cc
-index f2a9542aea..f197e09b01 100644
+index f2a9542aea..9294b29955 100644
 --- i/chrome/browser/ui/browser_tabrestore.cc
 +++ w/chrome/browser/ui/browser_tabrestore.cc
 @@ -37,6 +37,9 @@
@@ -598,6 +784,19 @@ index f2a9542aea..f197e09b01 100644
  #else
          true;
  #endif
+@@ -290,6 +305,12 @@ WebContents* AddRestoredTab(
+       last_active_time_ticks, last_active_time, session_storage_namespace,
+       user_agent_override, extra_data, initially_hidden, from_session_restore);
+ 
++  // navegador: o grupo volta ligado ao espaço de antes.
++  if (group) {
++    navegador::containers::LigarGrupoRestaurado(browser->GetProfile(),
++                                                extra_data, group->ToString());
++  }
++
+   return AddRestoredTabImpl(std::move(web_contents), browser, tab_index, group,
+                             select, pin, from_session_restore,
+                             is_active_browser);
 diff --git i/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn w/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
 index 7dbf9fb2fd..c7b159def3 100644
 --- i/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
@@ -611,7 +810,7 @@ index 7dbf9fb2fd..c7b159def3 100644
        "//chrome/browser/actor",
        "//chrome/browser/background",
 diff --git i/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc w/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-index f36f7bd328..ddcdb24577 100644
+index f36f7bd328..71ebb29bca 100644
 --- i/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ w/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 @@ -4,6 +4,8 @@
@@ -636,6 +835,18 @@ index f36f7bd328..ddcdb24577 100644
    Profile* profile =
        Profile::FromBrowserContext(web_contents.GetBrowserContext());
    return prefetch::IsSomePreloadingEnabled(*profile->GetPrefs());
+@@ -974,8 +982,10 @@ bool BrowserWebContentsDelegate::ShouldFocusLocationBarByDefault(
+       return true;
+     }
+ 
++    // navegador: na escolha da divisão, o foco é da lista (seta e Enter). O
++    // que a pessoa digitar vai pra barra (BrowserView::HandleKeyboardEvent).
+     if (search::IsSplitViewNewTabPage(url)) {
+-      return true;
++      return false;
+     }
+   }
+ 
 diff --git i/chrome/browser/ui/navigator/BUILD.gn w/chrome/browser/ui/navigator/BUILD.gn
 index 29e1385322..cf3189d774 100644
 --- i/chrome/browser/ui/navigator/BUILD.gn
@@ -788,7 +999,7 @@ index 29f96c03ef..9d06b5828b 100644
      "//cc/paint",
      "//chrome/app/theme:theme_resources",
 diff --git i/chrome/browser/ui/views/tabs/common/tab_view.cc w/chrome/browser/ui/views/tabs/common/tab_view.cc
-index a8339eda7c..635af8bf20 100644
+index a8339eda7c..a8680e4ff8 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_view.cc
 @@ -4,6 +4,10 @@
@@ -875,7 +1086,23 @@ index a8339eda7c..635af8bf20 100644
    auto* controller = collection_node_->GetController();
    base::WeakPtr<TabView> self = weak_ptr_factory_.GetWeakPtr();
    if (event.IsOnlyMiddleMouseButton()) {
-@@ -883,7 +929,14 @@ void TabView::OnPaint(gfx::Canvas* canvas) {
+@@ -755,6 +801,7 @@ void TabView::OnMouseEntered(const ui::MouseEvent& event) {
+ 
+   // Hover state is handled by the parent if it is split.
+   if (split_) {
++    InvalidateLayout();  // navegador: o "x" é só da aba debaixo do ponteiro.
+     return;
+   }
+   // Windows synthesizes mouse events if the user does a touch drag.
+@@ -771,6 +818,7 @@ void TabView::OnMouseExited(const ui::MouseEvent& event) {
+ 
+   // Hover state is handled by the parent if it is split.
+   if (split_) {
++    InvalidateLayout();  // navegador: o "x" é só da aba debaixo do ponteiro.
+     return;
+   }
+ 
+@@ -883,7 +931,14 @@ void TabView::OnPaint(gfx::Canvas* canvas) {
      return;
    }
  
@@ -890,6 +1117,19 @@ index a8339eda7c..635af8bf20 100644
  
    views::View::OnPaint(canvas);
  }
+@@ -1093,7 +1148,11 @@ views::BubbleBorder::Arrow TabView::GetAnchorPosition() const {
+ }
+ 
+ views::BubbleAnchor TabView::GetAnchor() {
+-  if (orientation_ == TabStripOrientation::kVertical && split_ && !collapsed_) {
++  // navegador: a lateral flutuante conta como recolhida, mas tem a largura
++  // cheia. Com as abas da divisão lado a lado, o cartão sai do conjunto, e não
++  // de cima das outras.
++  if (orientation_ == TabStripOrientation::kVertical && split_ && parent() &&
++      (!collapsed_ || parent()->width() > width())) {
+     return views::BubbleAnchor(parent());
+   }
+   return views::BubbleAnchor(this);
 diff --git i/chrome/browser/ui/views/tabs/shared/BUILD.gn w/chrome/browser/ui/views/tabs/shared/BUILD.gn
 index dc5cd1f7b6..eb707ff2b5 100644
 --- i/chrome/browser/ui/views/tabs/shared/BUILD.gn

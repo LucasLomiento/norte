@@ -1,5 +1,7 @@
 #include "navegador/browser/ui/arrasto_dos_fixos.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <vector>
 
 #include "base/time/time.h"
@@ -51,7 +53,16 @@ class Cartao : public views::View {
     SetBackground(views::CreateRoundedRectBackground(fundo, 8));
   }
 
-  void Acompanhar(gfx::Point posicao, bool dentro) {
+  void Acompanhar(gfx::Point posicao, bool dentro, int altura_maxima) {
+    // Uma pasta aberta pode ter mais filhos que a própria área de fixados.
+    // Recortar também os espelhos, que são camadas filhas do cartão.
+    if (altura_maxima > 0) {
+      const int altura = std::min(tamanho_.height(), altura_maxima);
+      if (height() != altura) {
+        layer()->SetMasksToBounds(altura < tamanho_.height());
+        SetSize(gfx::Size(tamanho_.width(), altura));
+      }
+    }
     const gfx::Vector2d delta = origin() - posicao;
     SetPosition(posicao);
     if (dentro == dentro_) {
@@ -148,6 +159,8 @@ class PreviaDeArrasto::Deslize : public views::AnimationDelegateViews {
     animacao_.SetTweenType(gfx::Tween::EASE_IN_OUT);
   }
 
+  ~Deslize() override { ReporRecorte(); }
+
   void IrPara(gfx::Vector2d para) {
     if (para == para_ && (animacao_.is_animating() || atual_ == para)) {
       return;
@@ -167,12 +180,36 @@ class PreviaDeArrasto::Deslize : public views::AnimationDelegateViews {
       return;
     }
     atual_ = delta;
+    if (recorte_) {
+      if (!delta.y()) {
+        ReporRecorte();
+      } else if (auto* camada = recorte_.view()->layer()) {
+        // A janela que encolheu ainda contém linhas a caminho do destino.
+        // Mantenha visível só a faixa que falta percorrer até o divisor.
+        gfx::Rect area = recorte_.view()->GetLocalBounds();
+        area.set_height(area.height() + std::abs(delta.y()));
+        camada->SetClipRect(area);
+        camada->SetMasksToBounds(false);
+      }
+    }
     gfx::Transform transformacao;
     transformacao.Translate(delta);
     linha_.view()->SetTransform(transformacao);
     if (ui::Layer* camada = linha_.view()->layer()) {
       camada->SetFillsBoundsOpaquely(false);
     }
+  }
+
+  // Se a vaga muda no meio do gesto, partir do que já estava na tela.
+  void Encaixar(gfx::Vector2d de, views::View* recorte) {
+    animacao_.Reset();
+    ReporRecorte();
+    if (recorte && recorte->layer() && recorte->layer()->GetMasksToBounds() &&
+        recorte->layer()->clip_rect().IsEmpty()) {
+      recorte_.SetView(recorte);
+    }
+    Mover(atual_ + de);
+    IrPara(gfx::Vector2d());
   }
 
   void AnimationProgressed(const gfx::Animation* animation) override {
@@ -183,7 +220,16 @@ class PreviaDeArrasto::Deslize : public views::AnimationDelegateViews {
   }
 
  private:
+  void ReporRecorte() {
+    if (recorte_ && recorte_.view()->layer()) {
+      recorte_.view()->layer()->SetMasksToBounds(true);
+      recorte_.view()->layer()->SetClipRect(gfx::Rect());
+    }
+    recorte_.SetView(nullptr);
+  }
+
   views::ViewTracker linha_;
+  views::ViewTracker recorte_;
   gfx::Vector2d de_;
   gfx::Vector2d para_;
   gfx::Vector2d atual_;
@@ -204,9 +250,12 @@ void PreviaDeArrasto::TrocarFormato(std::unique_ptr<views::View> outro) {
   static_cast<Cartao*>(cartao_.view())->TrocarFormato(std::move(outro));
 }
 
-void PreviaDeArrasto::Acompanhar(gfx::Point origem, bool sobre_pasta) {
+void PreviaDeArrasto::Acompanhar(gfx::Point origem,
+                                 bool sobre_pasta,
+                                 int altura_maxima) {
   if (cartao_) {
-    static_cast<Cartao*>(cartao_.view())->Acompanhar(origem, sobre_pasta);
+    static_cast<Cartao*>(cartao_.view())
+        ->Acompanhar(origem, sobre_pasta, altura_maxima);
   }
 }
 
@@ -231,12 +280,15 @@ void PreviaDeArrasto::Deslizar(views::View* linha, gfx::Vector2d para) {
   it->second->IrPara(para);
 }
 
-void PreviaDeArrasto::Encaixar(views::View* linha, gfx::Vector2d de) {
+void PreviaDeArrasto::Encaixar(views::View* linha,
+                               gfx::Vector2d de,
+                               views::View* recorte) {
   if (!de.IsZero() && movimento::Permitido()) {
     auto& deslize = deslizes_[linha];
-    deslize = std::make_unique<Deslize>(linha);
-    deslize->Mover(de);
-    deslize->IrPara(gfx::Vector2d());
+    if (!deslize) {
+      deslize = std::make_unique<Deslize>(linha);
+    }
+    deslize->Encaixar(de, recorte);
   }
 }
 

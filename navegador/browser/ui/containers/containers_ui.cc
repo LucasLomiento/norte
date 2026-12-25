@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -35,6 +36,7 @@
 #include "navegador/icones/menu/vector_icons.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/color/color_id.h"
+#include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/geometry/rect_f.h"
@@ -86,18 +88,21 @@ constexpr CorNomeada kCores[] = {
 
 class BolinhaSource : public gfx::CanvasImageSource {
  public:
-  explicit BolinhaSource(SkColor cor)
-      : gfx::CanvasImageSource(gfx::Size(16, 16)), cor_(cor) {}
+  BolinhaSource(SkColor cor, SkColor fundo)
+      : gfx::CanvasImageSource(gfx::Size(kLado, kLado)),
+        cor_(cor),
+        fundo_(fundo) {}
 
   void Draw(gfx::Canvas* canvas) override {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(cor_);
-    canvas->DrawCircle(gfx::PointF(8, 8), 5, flags);
+    PintarBolinha(canvas, gfx::PointF(kLado / 2.0f, kLado / 2.0f), 5, cor_,
+                  fundo_);
   }
 
+  static constexpr int kLado = 16;
+
  private:
-  SkColor cor_;
+  const SkColor cor_;
+  const SkColor fundo_;
 };
 
 std::optional<Container> ContainerDaAba(content::WebContents* contents) {
@@ -509,9 +514,37 @@ std::string NomeMaisProximo(std::string_view cor) {
   return melhor;
 }
 
+void PintarBolinha(gfx::Canvas* canvas,
+                   const gfx::PointF& centro,
+                   float raio,
+                   SkColor cor,
+                   SkColor fundo) {
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  flags.setColor(cor);
+  canvas->DrawCircle(centro, raio, flags);
+  const SkColor opaco = SkColorSetA(fundo, SK_AlphaOPAQUE);
+  if (color_utils::GetContrastRatio(cor, opaco) >= 1.6f) {
+    return;
+  }
+  flags.setStyle(cc::PaintFlags::kStroke_Style);
+  flags.setStrokeWidth(1.0f);
+  flags.setColor(color_utils::IsDark(opaco)
+                     ? SkColorSetARGB(0x73, 0xFF, 0xFF, 0xFF)
+                     : SkColorSetARGB(0x4D, 0x00, 0x00, 0x00));
+  canvas->DrawCircle(centro, raio - 0.5f, flags);
+}
+
 ui::ImageModel Bolinha(std::string_view nome) {
-  return ui::ImageModel::FromImageSkia(
-      gfx::CanvasImageSource::MakeImageSkia<BolinhaSource>(Cor(nome)));
+  // Pintada com o menu já aberto: o anel da cor escura depende do tema.
+  return ui::ImageModel::FromImageGenerator(
+      base::BindRepeating(
+          [](SkColor cor, const ui::ColorProvider* cores) {
+            return gfx::CanvasImageSource::MakeImageSkia<BolinhaSource>(
+                cor, cores->GetColor(ui::kColorMenuBackground));
+          },
+          Cor(nome)),
+      gfx::Size(BolinhaSource::kLado, BolinhaSource::kLado));
 }
 
 void PintarIndicador(gfx::Canvas* canvas,
@@ -523,6 +556,17 @@ void PintarIndicador(gfx::Canvas* canvas,
   std::optional<Container> container = ContainerDaAba(tab->GetContents());
   if (!container) {
     return;
+  }
+  // Com o container do próprio espaço, a barrinha se repetia em todas as abas
+  // e não dizia nada: só na aba que está noutro.
+  Profile* perfil =
+      Profile::FromBrowserContext(tab->GetContents()->GetBrowserContext());
+  if (const std::optional<tab_groups::TabGroupId> grupo = tab->GetGroup()) {
+    const std::optional<std::string> espaco =
+        espacos::EspacoDoGrupo(perfil, grupo->ToString());
+    if (espaco && ContainerDoEspaco(perfil, *espaco) == container->id) {
+      return;
+    }
   }
   // Barrinha de 3 na borda esquerda, com metade da altura da aba.
   const gfx::Rect bounds = aba.GetLocalBounds();
@@ -580,7 +624,8 @@ int AbrirEmContainer(TabStripModel* tab_strip,
 
 void ReabrirEmContainer(TabStripModel* tab_strip,
                         int index,
-                        std::string_view id) {
+                        std::string_view id,
+                        bool forcar) {
   content::WebContents* original = tab_strip->GetWebContentsAt(index);
   if (!original) {
     return;
@@ -598,8 +643,12 @@ void ReabrirEmContainer(TabStripModel* tab_strip,
   // na aba descartada): sem isto, trocar o container de uma aba de site
   // fixado soltava a aba na lista e o site ficava sem ela.
   CopiarDadosDaAba(original, tab_strip->GetWebContentsAt(nova));
-  tab_strip->CloseWebContentsAt(tab_strip->GetIndexOfWebContents(original),
-                                TabCloseTypes::CLOSE_USER_GESTURE);
+  const int antiga = tab_strip->GetIndexOfWebContents(original);
+  if (forcar) {
+    tab_strip->DetachAndDeleteWebContentsAt(antiga);
+  } else {
+    tab_strip->CloseWebContentsAt(antiga, TabCloseTypes::CLOSE_USER_GESTURE);
+  }
 }
 
 void TirarAbasDoContainer(Profile* profile, std::string_view id) {
@@ -621,7 +670,7 @@ void TirarAbasDoContainer(Profile* profile, std::string_view id) {
     for (int i = abas->count() - 1; i >= 0; --i) {
       if (i < abas->count() &&
           IdForWebContents(abas->GetWebContentsAt(i)).value_or("") == id) {
-        ReabrirEmContainer(abas, i, std::string_view());
+        ReabrirEmContainer(abas, i, std::string_view(), /*forcar=*/true);
       }
     }
   }

@@ -1,0 +1,814 @@
+diff --git i/chrome/browser/ui/views/BUILD.gn w/chrome/browser/ui/views/BUILD.gn
+index 9310ab90af..3f5389eff9 100644
+--- i/chrome/browser/ui/views/BUILD.gn
++++ w/chrome/browser/ui/views/BUILD.gn
+@@ -1672,6 +1672,7 @@ source_set("sad_tab_view") {
+     "//chrome/app/vector_icons",
+     "//chrome/browser/ui:sad_tab",
+     "//content/public/common:result_codes",
++    "//navegador/icones/menu",  # navegador
+     "//ui/accessibility:ax_enums_mojo",
+     "//ui/color",
+     "//ui/compositor",
+diff --git i/chrome/browser/ui/views/sad_tab_view.cc w/chrome/browser/ui/views/sad_tab_view.cc
+index 5d392b66a1..99d8c7e649 100644
+--- i/chrome/browser/ui/views/sad_tab_view.cc
++++ w/chrome/browser/ui/views/sad_tab_view.cc
+@@ -10,10 +10,12 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/sad_tab_controller.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "content/public/common/result_codes.h"
++#include "navegador/icones/menu/vector_icons.h"  // navegador
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -82,7 +84,9 @@ SadTabView::SadTabView(SadTabController* controller,
+                        int button_title_id,
+                        int help_link_title_id)
+     : controller_(controller), kind_(kind) {
+-  SetBackground(views::CreateSolidBackground(ui::kColorDialogBackground));
++  // navegador: a cor da página, a mesma da barra (com a do diálogo aparecia uma
++  // emenda no tema escuro).
++  SetBackground(views::CreateSolidBackground(kColorWebContentsBackground));
+   ChromeLayoutProvider* provider = ChromeLayoutProvider::Get();
+   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+       views::BoxLayout::Orientation::kVertical,
+@@ -101,11 +105,12 @@ SadTabView::SadTabView(SadTabController* controller,
+ 
+   // Crashed tab image.
+   auto* image = container->AddChildView(std::make_unique<views::ImageView>());
++  // navegador: o mesmo desenho das outras páginas de erro
++  // (interstitial_core.css): ícone de traço fino, título na Bricolage, botões
++  // juntos à esquerda.
+   image->SetImage(ui::ImageModel::FromVectorIcon(
+-      features::IsRoundedIconsEnabled() ? kSadTabIcon : kCrashedTabOldIcon,
+-      ui::kColorIcon, 48));
+-  const int unrelated_vertical_spacing =
+-      provider->GetDistanceMetric(views::DISTANCE_UNRELATED_CONTROL_VERTICAL);
++      navegador::icones_menu::kFaceSlightlyFrowningIcon, ui::kColorIcon, 40));
++  const int unrelated_vertical_spacing = 24;
+   image->SetProperty(views::kMarginsKey,
+                      gfx::Insets::TLBR(0, 0, unrelated_vertical_spacing, 0));
+   image->SetProperty(views::kCrossAxisAlignmentKey,
+@@ -114,11 +119,12 @@ SadTabView::SadTabView(SadTabController* controller,
+   // Title.
+   title_ = container->AddChildView(
+       std::make_unique<views::Label>(l10n_util::GetStringUTF16(title_id)));
+-  title_->SetFontList(ui::ResourceBundle::GetSharedInstance().GetFontList(
+-      ui::ResourceBundle::LargeFont));
++  title_->SetFontList(gfx::FontList(
++      {"Bricolage Grotesque", gfx::FontList().GetPrimaryFont().GetFontName()},
++      gfx::Font::NORMAL, 24, gfx::Font::Weight::SEMIBOLD));
+   title_->SetMultiLine(true);
+   title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+-  constexpr int kTitleBottomSpacing = 13;
++  constexpr int kTitleBottomSpacing = 8;
+   title_->SetProperty(views::kMarginsKey,
+                       gfx::Insets::TLBR(0, 0, kTitleBottomSpacing, 0));
+ 
+@@ -139,7 +145,7 @@ SadTabView::SadTabView(SadTabController* controller,
+                            l10n_util::GetStringUTF16);
+     auto* list_view =
+         container->AddChildView(std::make_unique<views::BulletedLabelListView>(
+-            std::move(texts), views::style::TextStyle::STYLE_PRIMARY));
++            std::move(texts), views::style::TextStyle::STYLE_SECONDARY));
+     list_view->SetProperty(views::kTableColAndRowSpanKey, gfx::Size(2, 1));
+   }
+ 
+@@ -147,8 +153,7 @@ SadTabView::SadTabView(SadTabController* controller,
+   container
+       ->AddChildView(CreateErrorCodeLabel(error_code_format_id, error_code))
+       ->SetProperty(views::kMarginsKey,
+-                    gfx::Insets::TLBR(kTitleBottomSpacing, 0,
+-                                      unrelated_vertical_spacing, 0));
++                    gfx::Insets::TLBR(12, 0, unrelated_vertical_spacing, 0));
+ 
+   // Bottom row: help link, action button.
+   auto* actions_container =
+@@ -167,8 +172,6 @@ SadTabView::SadTabView(SadTabController* controller,
+   // element.
+   actions_container->SetLayoutManagerUseConstrainedSpace(false);
+ 
+-  EnableHelpLink(actions_container, help_link_title_id);
+-
+   action_button_ =
+       actions_container->AddChildView(std::make_unique<views::MdTextButton>(
+           base::BindRepeating(&SadTabController::PerformAction,
+@@ -176,12 +179,8 @@ SadTabView::SadTabView(SadTabController* controller,
+                               SadTab::Action::kButton),
+           l10n_util::GetStringUTF16(button_title_id)));
+   action_button_->SetStyle(ui::ButtonStyle::kProminent);
+-  action_button_->SetProperty(
+-      views::kFlexBehaviorKey,
+-      views::FlexSpecification(views::LayoutOrientation::kHorizontal,
+-                               views::MinimumFlexSizeRule::kPreferred,
+-                               views::MaximumFlexSizeRule::kUnbounded)
+-          .WithAlignment(views::LayoutAlignment::kEnd));
++  action_button_->SetCornerRadius(8);
++  EnableHelpLink(actions_container, help_link_title_id);
+ 
+   // Needed to ensure this View is drawn even if a sibling (such as dev tools)
+   // has a z-order.
+@@ -243,6 +242,7 @@ void SadTabView::EnableHelpLink(views::FlexLayoutView* actions_container,
+   help_link->SetElideBehavior(gfx::ELIDE_TAIL);
+   help_link->SetProperty(views::kTableVertAlignKey,
+                          views::LayoutAlignment::kCenter);
++  help_link->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 16, 0, 0));
+   help_link->SetProperty(
+       views::kFlexBehaviorKey,
+       views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
+diff --git i/components/neterror/resources/dino_game/offline.ts w/components/neterror/resources/dino_game/offline.ts
+index 1f04baa9ed..2faa5f1246 100644
+--- i/components/neterror/resources/dino_game/offline.ts
++++ w/components/neterror/resources/dino_game/offline.ts
+@@ -1107,6 +1107,9 @@ export class Runner implements ImageSpriteProvider, GameStateProvider,
+             if (isMobileMouseInput) {
+               this.handleCanvasKeyPress(e);
+             }
++            // navegador: até aqui a página mostrava o ícone do erro
++            // (neterror.css).
++            document.documentElement.classList.add('jogo');
+             this.loadSounds();
+             this.setPlayStatus(true);
+             this.update();
+diff --git i/components/neterror/resources/neterror.css w/components/neterror/resources/neterror.css
+index dbdbeac156..bb2444c4a8 100644
+--- i/components/neterror/resources/neterror.css
++++ w/components/neterror/resources/neterror.css
+@@ -17,10 +17,6 @@ h1 {
+   word-wrap: break-word;
+ }
+ 
+-h1 span {
+-  font-weight: 500;
+-}
+-
+ a {
+   text-decoration: none;
+ }
+@@ -30,25 +26,18 @@ a {
+   display: inline-block;
+ }
+ 
++/* navegador: ícones de traço no lugar da página triste em pixels; tamanho, cor e
++ * máscara estão no interstitial_core.css. */
+ .icon-generic {
+-  /* Can't access chrome://theme/IDR_ERROR_NETWORK_GENERIC from an untrusted
+-   * renderer process, so embed the resource manually. */
+-  content: image-set(
+-      url(../../resources/default_100_percent/neterror/error_network_generic.png) 1x,
+-      url(../../resources/default_200_percent/neterror/error_network_generic.png) 2x);
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m19 5 3-3'/%3E%3Cpath d='m2 22 3-3'/%3E%3Cpath d='M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z'/%3E%3Cpath d='M7.5 13.5 10 11'/%3E%3Cpath d='M10.5 16.5 13 14'/%3E%3Cpath d='m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z'/%3E%3C/svg%3E");
+ }
+ 
+ .icon-info {
+-  content: image-set(
+-      url(../../security_interstitials/core/browser/resources/images/1x/info.png) 1x,
+-      url(../../security_interstitials/core/browser/resources/images/2x/info.png) 2x);
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E");
+ }
+ 
+ .icon-offline {
+-  content: image-set(
+-      url(images/default_100_percent/offline/100-error-offline.png) 1x,
+-      url(images/default_200_percent/offline/200-error-offline.png) 2x);
+-  position: relative;
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h.01'/%3E%3Cpath d='M8.5 16.429a5 5 0 0 1 7 0'/%3E%3Cpath d='M5 12.859a10 10 0 0 1 5.17-2.69'/%3E%3Cpath d='M19 12.859a10 10 0 0 0-2.007-1.523'/%3E%3Cpath d='M2 8.82a15 15 0 0 1 4.177-2.643'/%3E%3Cpath d='M22 8.82a15 15 0 0 0-11.288-3.764'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E");
+ }
+ 
+ .icon-disabled {
+@@ -58,23 +47,35 @@ a {
+   width: 112px;
+ }
+ 
++.neterror .icon-disabled {
++  background: none;
++  height: auto;
++  mask: none;
++  width: 112px;
++}
++
+ .hidden {
+   display: none;
+ }
+ 
++#suggestions-list {
++  margin-top: 16px;
++}
++
+ #suggestions-list a {
+-  color: var(--google-blue-600);
++  color: var(--link-color);
+ }
+ 
+ #suggestions-list p {
+-  margin-block-end: 0;
++  margin: 0;
+ }
+ 
+ #suggestions-list ul {
+-  margin-top: 0;
++  margin: 4px 0 0;
++  padding-inline-start: 18px;
+ }
+ 
+-.single-suggestion {
++#suggestions-list .single-suggestion {
+   list-style-type: none;
+   padding-inline-start: 0;
+ }
+@@ -90,11 +91,7 @@ a {
+ <if expr="is_ios">
+   font-size: 8pt;
+ </if>
+-  color: #8F8F8F;
+-<if expr="not is_android and not is_ios">
+-  /* Not done on mobile for performance reasons. */
+-  text-shadow: 0 1px 0 rgba(255,255,255,0.3);
+-</if>
++  color: var(--text-color);
+ }
+ 
+ .secondary-button {
+@@ -150,12 +147,13 @@ a {
+ }
+ 
+ .suggestion-header {
+-  font-weight: bold;
++  color: var(--heading-color);
++  font-weight: 500;
+   margin-bottom: 4px;
+ }
+ 
+ .suggestion-body {
+-  color: #777;
++  color: var(--text-color);
+ }
+ 
+ /* Decrease padding at low sizes. */
+@@ -215,29 +213,27 @@ html[subframe] body {
+   -webkit-align-items: center;
+   -webkit-flex-flow: column;
+   -webkit-justify-content: center;
+-  background-color: #DDD;
++  background-color: var(--background-color);
+   display: -webkit-flex;
+   height: 100%;
+   left: 0;
+   position: absolute;
+   text-align: center;
+   top: 0;
+-  transition: background-color 200ms ease-in-out;
+   width: 100%;
+ }
+ 
+-#sub-frame-error:hover {
+-  background-color: #EEE;
+-}
+-
+-#sub-frame-error .icon-generic {
+-  margin: 0 0 16px;
++#sub-frame-error .icon {
++  height: 28px;
++  margin: 0 0 12px;
++  width: 28px;
+ }
+ 
+ #sub-frame-error-details {
+   margin: 0 10px;
+   text-align: center;
+   opacity: 0;
++  transition: opacity 150ms;
+ }
+ 
+ /* Show details only when hovering. */
+@@ -255,11 +251,10 @@ html[subframe] body {
+ 
+ /* Adjust icon for small embedded frames in apps. */
+ @media (max-height: 100px) {
+-  #sub-frame-error .icon-generic {
+-    height: auto;
++  #sub-frame-error .icon {
++    height: 20px;
+     margin: 0;
+-    padding-top: 0;
+-    width: 25px;
++    width: 20px;
+   }
+ }
+ 
+@@ -315,13 +310,6 @@ html[subframe] body {
+   color: rgb(255, 255, 255);
+ }
+ 
+-#buttons::after {
+-  clear: both;
+-  content: '';
+-  display: block;
+-  width: 100%;
+-}
+-
+ /* Offline page */
+ html[dir='rtl'] .runner-container,
+ html[dir='rtl'].offline .icon-offline {
+@@ -353,12 +341,11 @@ html[dir='rtl'].offline .icon-offline {
+   background-color: #fff;
+ }
+ 
++/* navegador: o jogo mora nos 150 px de cima, com o chão dele na base do ícone, e
++ * o ícone cai na mesma altura das outras páginas de erro. */
+ .offline .interstitial-wrapper {
+   color: var(--text-color);
+-  font-size: 1em;
+-  line-height: 1.55;
+-  margin: 0 auto;
+-  max-width: 600px;
++  margin: max(0px, 16vh - 100px) auto 0;
+   padding-top: 100px;
+   position: relative;
+   width: 100%;
+@@ -370,10 +357,28 @@ html[dir='rtl'].offline .icon-offline {
+   max-width: 600px;
+   overflow: hidden;
+   position: absolute;
+-  top: 35px;
++  top: 0;
+   width: 44px;
+ }
+ 
++/* navegador: a página é de erro até a pessoa apertar o espaço. O dinossauro (que
++ * esconde o ícone ao carregar) só aparece com o jogo, ou com o foco do Tab nele. */
++.offline:not(.jogo) .runner-container:not(:focus-visible) {
++  opacity: 0;
++}
++
++.offline:not(.jogo)
++    .interstitial-wrapper:not(:has(.runner-container:focus-visible))
++    .icon-offline {
++  visibility: visible !important;
++}
++
++.dino-instruction {
++  color: var(--error-code-color);
++  font-size: .8571em;
++  margin-top: 24px;
++}
++
+ .offline .runner-container:focus {
+   outline: none;
+ }
+@@ -433,7 +438,6 @@ html[dir='rtl'].offline .icon-offline {
+   align-items: center;
+   background: var(--google-gray-50);
+   border-radius: 24px/50%;
+-  bottom: 0;
+   color: var(--error-code-color);
+   display: inline-flex;
+   font-size: 1em;
+@@ -443,10 +447,17 @@ html[dir='rtl'].offline .icon-offline {
+   padding: 2px 12px 3px 20px;
+   position: absolute;
+   right: 0;
++  /* navegador: embaixo da página de erro, sem cobrir a última linha dela. */
++  top: 100%;
+   width: max-content;
+   z-index: 999;
+ }
+ 
++.arcade-mode .slow-speed-option {
++  bottom: 0;
++  top: auto;
++}
++
+ .slow-speed-option.hidden {
+   display: none;
+ }
+@@ -570,16 +581,6 @@ html[dir='rtl'].offline .icon-offline {
+   }
+ }
+ 
+-@media (max-width: 360px) and (max-height: 480px) {
+-  .offline .interstitial-wrapper {
+-    padding-top: 60px;
+-  }
+-
+-  .offline .runner-container {
+-    top: 8px;
+-  }
+-}
+-
+ @media (min-height: 240px) and (orientation: landscape) {
+   .offline .interstitial-wrapper {
+     margin-bottom: 90px;
+@@ -590,16 +591,6 @@ html[dir='rtl'].offline .icon-offline {
+   }
+ }
+ 
+-@media (max-height: 320px) and (orientation: landscape) {
+-  .icon-offline {
+-    margin-bottom: 0;
+-  }
+-
+-  .offline .runner-container {
+-    top: 10px;
+-  }
+-}
+-
+ @media (max-width: 240px) {
+   button {
+     padding-inline-end: 12px;
+@@ -634,6 +625,7 @@ html[dir='rtl'].offline .icon-offline {
+ 
+ .arcade-mode .interstitial-wrapper {
+   height: 100vh;
++  margin-top: 0;
+   max-width: 100%;
+   overflow: hidden;
+ }
+@@ -642,16 +634,13 @@ html[dir='rtl'].offline .icon-offline {
+   left: 0;
+   margin: auto;
+   right: 0;
++  top: 35px;
+   transform-origin: top center;
+   transition: transform 250ms cubic-bezier(0.4, 0, 1, 1) 400ms;
+   z-index: 2;
+ }
+ 
+ @media (prefers-color-scheme: dark) {
+-  .icon {
+-    filter: invert(1);
+-  }
+-
+   .offline .runner-canvas {
+     filter: invert(1);
+   }
+@@ -669,10 +658,6 @@ html[dir='rtl'].offline .icon-offline {
+     color: #fff;
+   }
+ 
+-  #suggestions-list a {
+-    color: var(--link-color);
+-  }
+-
+   .slow-speed-option {
+     background: var(--google-gray-800);
+     color: var(--google-gray-100);
+@@ -693,11 +678,3 @@ html[dir='rtl'].offline .icon-offline {
+ #main-frame-error:not(.showing-details) #details {
+   display: none;
+ }
+-
+-@media (min-width: 240px) and (max-width: 420px) and (min-height: 401px),
+-       (min-height: 240px) and (max-height: 560px) and (min-width: 421px) {
+-  #main-frame-error.showing-details #main-content,
+-  #main-frame-error.showing-details .runner-container {
+-    display: none;
+-  }
+-}
+diff --git i/components/neterror/resources/neterror.html w/components/neterror/resources/neterror.html
+index ead5b8a13d..32aef47bc4 100644
+--- i/components/neterror/resources/neterror.html
++++ w/components/neterror/resources/neterror.html
+@@ -3,7 +3,8 @@
+ <head>
+   <meta charset="utf-8">
+   <meta name="color-scheme" content="light dark">
+-  <meta name="theme-color" content="#fff">
++  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff">
++  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111113">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0,
+                                  maximum-scale=1.0, user-scalable=no">
+   <title>$i18n{title}</title>
+diff --git i/components/neterror/resources/neterror.ts w/components/neterror/resources/neterror.ts
+index c638ccd028..100980c1f8 100644
+--- i/components/neterror/resources/neterror.ts
++++ w/components/neterror/resources/neterror.ts
+@@ -70,6 +70,8 @@ interface TemplateData {
+     cancelMsg: string,
+   };
+   isOfflineError?: boolean;
++  // navegador: como abrir o jogo, embaixo do erro em vez de no lugar do título.
++  dinoGameInstruction?: string;
+   dinoGameA11yAriaLabel: string;
+   dinoGameInstructionsTouch: string;
+   dinoGameInstructionsKeyboard: string;
+@@ -250,6 +252,7 @@ function updateInitialInstruction(data: TemplateData) {
+     return;
+   }
+ 
++  const heading = data.heading.msg;
+   if (navigator.maxTouchPoints === 0) {
+     // No touch support, so it must be a keyboard/mouse device.
+     data.heading.msg = data.dinoGameInstructionsKeyboard;
+@@ -264,6 +267,12 @@ function updateInitialInstruction(data: TemplateData) {
+     data.heading.msg = data.dinoGameInstructionsTouch;
+     data.dinoGameA11yAriaLabel = data.dinoGameA11yAriaLabelTouch;
+   }
++  // navegador: num erro de verdade (o chrome://dino não tem resumo) o título diz
++  // o que houve, e a instrução vai numa linha discreta.
++  if (data.summary) {
++    data.dinoGameInstruction = data.heading.msg;
++    data.heading.msg = heading;
++  }
+ }
+ 
+ function onDocumentLoad() {
+@@ -278,6 +287,11 @@ function onTemplateDataReceived(newData: TemplateData) {
+ 
+   if (!isSubFrame && newData.iconClass === 'icon-offline') {
+     document.documentElement.classList.add('offline');
++    // navegador: no chrome://dino o jogo é a página; num erro, o offline.ts põe
++    // a classe quando ele começa.
++    if (!newData.summary) {
++      document.documentElement.classList.add('jogo');
++    }
+ 
+     // Set loadTimeData.data because it is used by the dino code.
+     if (!dinoGameInitialized) {
+@@ -315,6 +329,10 @@ function getHtml(data: TemplateData, showingDetails: boolean) {
+ 
+           <div class="error-code">${data.errorCode}</div>
+ 
++          ${data.dinoGameInstruction ? html`
++            <div class="dino-instruction">${data.dinoGameInstruction}</div>
++          ` : ''}
++
+           ${data.savePageLater ? html`
+             <div id="save-page-for-later-button">
+               <a class="link-button" @click="${savePageLaterClick}">
+diff --git i/components/security_interstitials/core/browser/resources/interstitial_large.html w/components/security_interstitials/core/browser/resources/interstitial_large.html
+index c46649fe57..33112885ec 100644
+--- i/components/security_interstitials/core/browser/resources/interstitial_large.html
++++ w/components/security_interstitials/core/browser/resources/interstitial_large.html
+@@ -3,7 +3,8 @@
+ <head>
+   <meta charset="utf-8">
+   <meta name="color-scheme" content="light dark">
+-  <meta name="theme-color" content="#fff">
++  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff">
++  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111113">
+   <meta name="viewport"
+       content="initial-scale=1, minimum-scale=1, width=device-width">
+   <meta http-equiv="Content-Security-Policy"
+diff --git i/components/security_interstitials/core/common/resources/interstitial_core.css w/components/security_interstitials/core/common/resources/interstitial_core.css
+index 29af336800..6f66b87023 100644
+--- i/components/security_interstitials/core/common/resources/interstitial_core.css
++++ w/components/security_interstitials/core/common/resources/interstitial_core.css
+@@ -8,31 +8,35 @@ a {
+ 
+ body {
+   --background-color: #fff;
+-  --error-code-color: var(--google-gray-700);
+-  --google-blue-50: rgb(232, 240, 254);
+-  --google-blue-100: rgb(210, 227, 252);
+-  --google-blue-300: rgb(138, 180, 248);
+-  --google-blue-600: rgb(26, 115, 232);
+-  --google-blue-700: rgb(25, 103, 210);
+-  --google-gray-100: rgb(241, 243, 244);
+-  --google-gray-300: rgb(218, 220, 224);
+-  --google-gray-500: rgb(154, 160, 166);
+-  --google-gray-50: rgb(248, 249, 250);
+-  --google-gray-600: rgb(128, 134, 139);
+-  --google-gray-700: rgb(95, 99, 104);
+-  --google-gray-800: rgb(60, 64, 67);
+-  --google-gray-900: rgb(32, 33, 36);
+-  --heading-color: var(--google-gray-900);
+-  --link-color: rgb(88, 88, 88);
++  --error-code-color: var(--google-gray-600);
++  /* navegador: os cinzas e o azul do Norte (cores.cc) no lugar dos do Google. */
++  --google-blue-50: rgb(232, 239, 254);
++  --google-blue-100: rgb(214, 228, 255);
++  --google-blue-300: rgb(122, 170, 255);
++  --google-blue-600: rgb(43, 108, 245);
++  --google-blue-700: rgb(29, 78, 194);
++  --google-gray-100: rgb(233, 233, 236);
++  --google-gray-300: rgb(212, 212, 216);
++  --google-gray-500: rgb(136, 136, 146);
++  --google-gray-50: rgb(244, 244, 245);
++  --google-gray-600: rgb(113, 113, 122);
++  --google-gray-700: rgb(82, 82, 91);
++  --google-gray-800: rgb(48, 48, 54);
++  --google-gray-900: rgb(17, 17, 19);
++  --heading-color: rgb(24, 24, 27);
++  --icon-color: var(--google-gray-600);
++  --icon-danger-color: rgb(217, 45, 63);
++  --link-color: var(--google-blue-700);
+   --primary-button-fill-color-active: var(--google-blue-700);
++  --primary-button-fill-color-hover: rgb(53, 119, 247);
+   --primary-button-fill-color: var(--google-blue-600);
+   --primary-button-text-color: #fff;
+   --quiet-background-color: rgb(247, 247, 247);
+-  --secondary-button-border-color: var(--google-gray-500);
+-  --secondary-button-fill-color: #fff;
+-  --secondary-button-hover-border-color: var(--google-gray-600);
+-  --secondary-button-hover-fill-color: var(--google-gray-50);
+-  --secondary-button-text-color: var(--google-gray-700);
++  --secondary-button-border-color: rgba(0, 0, 0, .14);
++  --secondary-button-fill-color: transparent;
++  --secondary-button-hover-border-color: rgba(0, 0, 0, .22);
++  --secondary-button-hover-fill-color: rgba(0, 0, 0, .04);
++  --secondary-button-text-color: rgb(24, 24, 27);
+   --small-link-color: var(--google-gray-700);
+   --text-color: var(--google-gray-700);
+   background: var(--background-color);
+@@ -40,15 +44,6 @@ body {
+   word-wrap: break-word;
+ }
+ 
+-.nav-wrapper .secondary-button {
+-  background: var(--secondary-button-fill-color);
+-  border: 1px solid var(--secondary-button-border-color);
+-  color: var(--secondary-button-text-color);
+-  float: none;
+-  margin: 0;
+-  padding: 8px 16px;
+-}
+-
+ .hidden {
+   display: none;
+ }
+@@ -67,17 +62,169 @@ html {
+   body {
+     --background-color: var(--google-gray-900);
+     --error-code-color: var(--google-gray-500);
+-    --heading-color: var(--google-gray-500);
++    --heading-color: rgb(244, 244, 245);
++    --icon-color: var(--google-gray-500);
++    --icon-danger-color: rgb(255, 90, 107);
+     --link-color: var(--google-blue-300);
+-    --primary-button-fill-color-active: rgb(129, 162, 208);
+-    --primary-button-fill-color: var(--google-blue-300);
+-    --primary-button-text-color: var(--google-gray-900);
+     --quiet-background-color: var(--background-color);
+-    --secondary-button-border-color: var(--google-gray-700);
+-    --secondary-button-fill-color: var(--google-gray-900);
+-    --secondary-button-hover-fill-color: rgb(48, 51, 57);
+-    --secondary-button-text-color: var(--google-blue-300);
++    --secondary-button-border-color: rgba(255, 255, 255, .14);
++    --secondary-button-hover-border-color: rgba(255, 255, 255, .22);
++    --secondary-button-hover-fill-color: rgba(255, 255, 255, .05);
++    --secondary-button-text-color: rgb(244, 244, 245);
+     --small-link-color: var(--google-blue-300);
+-    --text-color: var(--google-gray-500);
++    --text-color: rgb(170, 170, 179);
+   }
+ }
++
++/* navegador: daqui pra baixo, o desenho do Norte nas páginas de erro e de aviso
++ * (sem internet, site fora do ar, certificado). Os seletores levam o `body` pra
++ * valer mais que o interstitial_common.css, que vem depois deste e tem regras de
++ * celular (botão na largura toda, barra presa embaixo) que também pegavam uma
++ * janela baixa ou um painel da tela dividida. */
++body .interstitial-wrapper {
++  font-size: .9333em;
++  line-height: 1.6;
++  margin: 16vh auto 48px;
++  max-width: 608px;
++  padding: 0 24px;
++}
++
++body .interstitial-wrapper h1 {
++  font-family: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif;
++  font-size: 1.7143em;
++  font-weight: 600;
++  letter-spacing: -.01em;
++  line-height: 1.25;
++  margin: 0 0 8px;
++}
++
++body .interstitial-wrapper p {
++  font-size: inherit;
++  line-height: inherit;
++}
++
++body .interstitial-wrapper .error-code {
++  font-family: 'Geist Mono', ui-monospace, monospace;
++  font-size: .8571em;
++  margin-top: 16px;
++  text-transform: none;
++}
++
++/* Ícone de traço, o do resto do Norte (Lucide). O desenho entra como máscara: a
++ * cor é a do tema. */
++body .icon#icon,
++.neterror .icon {
++  background: var(--icon-color);
++  display: block;
++  filter: none;
++  height: 40px;
++  margin: 0 0 24px;
++  mask: var(--icon-image) center / contain no-repeat;
++  width: 40px;
++}
++
++body {
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E");
++}
++
++body:is(.ssl, .enterprise-block, .insecure-form, .lookalike-url,
++    .safe-browsing-billing) {
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
++}
++
++body:is(.ssl, .enterprise-block, .safe-browsing-billing) {
++  --icon-color: var(--icon-danger-color);
++}
++
++body.bad-clock {
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
++}
++
++body.captive-portal {
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h.01'/%3E%3Cpath d='M2 8.82a15 15 0 0 1 20 0'/%3E%3Cpath d='M5 12.859a10 10 0 0 1 14 0'/%3E%3Cpath d='M8.5 16.429a5 5 0 0 1 7 0'/%3E%3C/svg%3E");
++}
++
++body.https-only {
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2' ry='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 9.9-1'/%3E%3C/svg%3E");
++}
++
++/* A de site perigoso segue vermelha de ponta a ponta. */
++body.safe-browsing {
++  --icon-color: #fff;
++  --icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16h.01'/%3E%3Cpath d='M12 8v4'/%3E%3Cpath d='M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z'/%3E%3C/svg%3E");
++  --secondary-button-border-color: rgba(255, 255, 255, .5);
++  --secondary-button-hover-border-color: #fff;
++  --secondary-button-hover-fill-color: rgba(255, 255, 255, .12);
++  --secondary-button-text-color: #fff;
++}
++
++/* Os botões juntos, à esquerda, na coluna do texto. */
++body .interstitial-wrapper .nav-wrapper {
++  background: none;
++  box-shadow: none;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin: 28px 0 0;
++  padding: 0;
++  position: static;
++}
++
++body .nav-wrapper::after {
++  display: none;
++}
++
++body .nav-wrapper button,
++body .nav-wrapper .secondary-button {
++  border: 1px solid transparent;
++  border-radius: 8px;
++  box-shadow: none;
++  font-family: inherit;
++  font-size: 1em;
++  font-weight: 500;
++  line-height: 20px;
++  margin: 0;
++  padding: 5px 14px;
++  transform: none;
++  transition: background-color 120ms, border-color 120ms;
++  width: auto;
++}
++
++body button:hover {
++  --primary-button-fill-color: var(--primary-button-fill-color-hover);
++}
++
++body button:focus-visible {
++  outline: 2px solid var(--link-color);
++  outline-offset: 2px;
++}
++
++body .nav-wrapper .secondary-button {
++  /* A página do "só HTTPS" troca estas no próprio botão: ficam as da página. */
++  --secondary-button-fill-color: inherit;
++  --secondary-button-hover-fill-color: inherit;
++  --secondary-button-text-color: inherit;
++  background: var(--secondary-button-fill-color);
++  border-color: var(--secondary-button-border-color);
++  color: var(--secondary-button-text-color);
++}
++
++body .nav-wrapper .secondary-button:hover {
++  background: var(--secondary-button-hover-fill-color);
++  border-color: var(--secondary-button-hover-border-color);
++}
++
++/* Os detalhes abrem embaixo; numa janela baixa eles tomavam o lugar do título. */
++body #main-content,
++body #main-content.hidden {
++  display: block;
++  height: auto;
++  opacity: 1;
++  overflow: visible;
++  padding-bottom: 0;
++}
++
++body #details {
++  margin: 24px 0 0;
++  padding: 0;
++}

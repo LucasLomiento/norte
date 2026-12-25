@@ -17,6 +17,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/scoped_observation.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
@@ -29,6 +30,8 @@
 #include "content/public/browser/navigation_controller.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/sessions/session_restore.h"
+#include "chrome/browser/sessions/session_service.h"
+#include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
@@ -51,6 +54,7 @@
 #include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
+#include "components/sessions/content/session_tab_helper.h"
 #include "components/split_tabs/split_tab_id.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tab_groups/tab_group_color.h"
@@ -65,22 +69,28 @@
 #include "navegador/browser/containers/fixos.h"
 #include "navegador/browser/divisao/divisao.h"
 #include "navegador/browser/ui/abas/abas.h"
+#include "navegador/browser/ui/apagador.h"
 #include "navegador/browser/ui/atalhos.h"
 #include "navegador/browser/ui/barra.h"
 #include "navegador/browser/ui/claude.h"
 #include "navegador/browser/ui/configuracoes.h"
 #include "navegador/browser/ui/containers/containers_ui.h"
 #include "navegador/browser/ui/cores.h"
+#include "navegador/browser/ui/desfazer.h"
 #include "navegador/browser/ui/atualizador.h"
 #include "navegador/browser/ui/downloads/botao.h"
 #include "navegador/browser/ui/grupos_salvos.h"
+#include "navegador/browser/ui/letreiro.h"
 #include "navegador/browser/ui/links.h"
 #include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/painel_da_memoria.h"
+#include "navegador/browser/ui/paleta.h"
 #include "navegador/browser/ui/previa.h"
+#include "navegador/browser/ui/recentes.h"
 #include "navegador/browser/ui/tocando.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/browser/ui/containers/espaco.h"
+#include "ui/aura/window.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -89,6 +99,7 @@
 #include "ui/color/color_provider.h"
 #include "ui/events/event.h"
 #include "ui/events/event_handler.h"
+#include "ui/events/event_target.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/vector2d_f.h"
@@ -122,6 +133,7 @@
 #include "ui/gfx/range/range.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_observer.h"
 #include "ui/views/window/non_client_view.h"
 #include "url/gurl.h"
 
@@ -260,14 +272,18 @@ class Bolinha : public views::Button {
     AtualizarRaio();
   }
 
+  void OnThemeChanged() override {
+    views::Button::OnThemeChanged();
+    SchedulePaint();
+  }
+
   void PaintButtonContents(gfx::Canvas* canvas) override {
     // Cor cheia em todas (com alfa, a cor do espaço ficava suja na lateral
-    // escura); a do espaço atual é maior.
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(containers::Cor(cor_));
-    canvas->DrawCircle(gfx::PointF(width() / 2.0f, height() / 2.0f), Raio(),
-                       flags);
+    // escura); a do espaço atual é maior. A moldura é o fundo da lateral.
+    containers::PintarBolinha(
+        canvas, gfx::PointF(width() / 2.0f, height() / 2.0f), Raio(),
+        containers::Cor(cor_),
+        GetColorProvider()->GetColor(ui::kColorFrameActive));
   }
 
   bool atual() const { return atual_; }
@@ -345,7 +361,7 @@ class TituloDoEspaco : public views::Button,
     rotulo_->SetSubpixelRenderingEnabled(false);
     rotulo_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     rotulo_->SetElideBehavior(gfx::ELIDE_TAIL);
-    // Texto onde o Dia põe o nome do perfil (~58 da borda da lateral).
+    // Texto na coluna dos títulos das abas (posição no cabeçalho da lateral).
     rotulo_->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 8)));
     // Nome do espaço na Bricolage Grotesque (a fonte de títulos do desenho,
     // como o nome do servidor no Resenha); sem ela, a da interface.
@@ -471,6 +487,9 @@ class TituloDoEspaco : public views::Button,
 BEGIN_METADATA(TituloDoEspaco)
 END_METADATA
 
+constexpr int kBotoesLaterais =
+    ui::EF_BACK_MOUSE_BUTTON | ui::EF_FORWARD_MOUSE_BUTTON;
+
 // Eventos em cima da lateral inteira (pre-target handler nela): trocam de
 // espaço sem passar pelas abas.
 class TrocaNaLateral : public ui::EventHandler {
@@ -480,12 +499,11 @@ class TrocaNaLateral : public ui::EventHandler {
       : girar_(std::move(girar)), girar_rodinha_(std::move(girar_rodinha)) {}
 
   void OnMouseEvent(ui::MouseEvent* event) override {
-    // Botões laterais (voltar/avançar) com o ponteiro na lateral trocam de
-    // espaço, como no Zen; em cima da página continuam voltar/avançar.
+    // Na lateral, os botões trocam de espaço mesmo sem Alt.
     if (event->type() == ui::EventType::kMousePressed ||
         event->type() == ui::EventType::kMouseReleased) {
       const int botao = event->changed_button_flags();
-      if (botao & (ui::EF_BACK_MOUSE_BUTTON | ui::EF_FORWARD_MOUSE_BUTTON)) {
+      if (botao & kBotoesLaterais) {
         if (event->type() == ui::EventType::kMousePressed) {
           girar_.Run(/*pra_frente=*/botao & ui::EF_FORWARD_MOUSE_BUTTON);
         }
@@ -568,6 +586,7 @@ class TrocaNaLateral : public ui::EventHandler {
 // A faixa no pé da lateral e o controle dos espaços da janela.
 class FaixaDeEspacos : public views::View,
                        public TabStripModelObserver,
+                       public views::WidgetObserver,
                        public views::ContextMenuController,
                        public ui::SimpleMenuModel::Delegate {
   METADATA_HEADER(FaixaDeEspacos, views::View)
@@ -635,11 +654,18 @@ class FaixaDeEspacos : public views::View,
       return;
     }
 
+    recentes::Vigiar();
     model_->AddObserver(this);
     set_context_menu_controller(this);
     prefs_.Add(kListaPref,
                base::BindRepeating(&FaixaDeEspacos::QuandoListaMudar,
                                    base::Unretained(this)));
+    // A barrinha do container nas abas depende do espaço e do container dela
+    // (containers::PintarIndicador).
+    for (const char* pref : {kGruposPref, containers::kContainersPref}) {
+      prefs_.Add(pref, base::BindRepeating(&FaixaDeEspacos::RepintarAbasDepois,
+                                           base::Unretained(this)));
+    }
 
     Atualizar();
   }
@@ -665,6 +691,18 @@ class FaixaDeEspacos : public views::View,
     auto it = Faixas().find(browser_);
     if (it != Faixas().end() && it->second == this) {
       Faixas().erase(it);
+    }
+    // A janela fechou com a exclusão esperando uma página dela: nada mais
+    // segura o espaço.
+    for (const auto& [espaco, exclusao] : excluindo_) {
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(
+                         [](base::WeakPtr<Profile> perfil, std::string espaco) {
+                           if (perfil) {
+                             ConcluirExclusao(perfil.get(), espaco);
+                           }
+                         },
+                         Perfil()->GetWeakPtr(), espaco));
     }
   }
 
@@ -699,6 +737,21 @@ class FaixaDeEspacos : public views::View,
       if (ultima != ultima_aba_.end()) {
         if (tabs::TabInterface* aba = ultima->second.Get()) {
           index = model_->GetIndexOfTab(aba);
+        }
+      } else {
+        // Primeira visita depois de abrir o Norte: a usada por último, pela
+        // hora que a sessão guarda. A primeira do grupo carregaria uma página
+        // que ninguém pediu.
+        base::Time mais_nova;
+        const gfx::Range faixa =
+            model_->group_model()->GetTabGroup(*grupo)->ListTabs();
+        for (int i = faixa.start(); i < static_cast<int>(faixa.end()); ++i) {
+          const base::Time usada =
+              model_->GetWebContentsAt(i)->GetLastActiveTime();
+          if (usada > mais_nova) {
+            index = i;
+            mais_nova = usada;
+          }
         }
       }
       if (index != TabStripModel::kNoTab &&
@@ -879,10 +932,22 @@ class FaixaDeEspacos : public views::View,
         fechar.push_back(i);
       }
     }
-    for (auto i = fechar.rbegin(); i != fechar.rend(); ++i) {
-      model_->CloseWebContentsAt(*i, TabCloseTypes::CLOSE_USER_GESTURE |
-                                         TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+    if (fechar.empty()) {
+      if (!desfazer::TemAcao(browser_)) {
+        desfazer::Avisar(browser_, u"Nenhuma aba repetida");
+      }
+      return;
     }
+    FecharComDesfazer(*grupo, fechar);
+  }
+
+  // `indices` em ordem crescente, todas do `grupo`.
+  void FecharComDesfazer(const tab_groups::TabGroupId& grupo,
+                         const std::vector<int>& indices) {
+    // O botão de um aviso ainda à vista é do fechamento que sai agora.
+    desfazer::Dispensar(browser_);
+    fechamento_ = std::make_unique<desfazer::Fechamento>(browser_, grupo);
+    fechamento_->Fechar(indices);
   }
 
   // Os endereços das abas do espaço (as selecionadas, se há mais de uma),
@@ -1035,27 +1100,25 @@ class FaixaDeEspacos : public views::View,
     if (!grupo) {
       return;
     }
-    auto fechar = [this, grupo](int i) {
-      return model_->GetTabGroupForTab(i) == *grupo &&
-             !model_->IsTabPinned(i) &&
-             !fixos::SiteDaAba(model_->GetWebContentsAt(i));
-    };
-    constexpr uint32_t kComo = TabCloseTypes::CLOSE_USER_GESTURE |
-                               TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB;
-    // Primeiro as de fundo, de trás pra frente (fechar uma não mexe no
-    // índice das anteriores); a ativa por último, pra a janela não pular
-    // pra outro espaço no meio. A última que sair põe uma aba nova no
-    // espaço (NavegadorManterEspaco).
-    content::WebContents* ativa = model_->GetActiveWebContents();
-    for (int i = model_->count() - 1; i >= 0; --i) {
-      if (model_->GetWebContentsAt(i) != ativa && fechar(i)) {
-        model_->CloseWebContentsAt(i, kComo);
+    std::vector<int> fechar;
+    const gfx::Range faixa =
+        model_->group_model()->GetTabGroup(*grupo)->ListTabs();
+    for (int i = faixa.start(); i < static_cast<int>(faixa.end()); ++i) {
+      if (!model_->IsTabPinned(i) &&
+          !fixos::SiteDaAba(model_->GetWebContentsAt(i))) {
+        fechar.push_back(i);
       }
     }
-    if (const int i = model_->GetIndexOfWebContents(ativa);
-        i != TabStripModel::kNoTab && fechar(i)) {
-      model_->CloseWebContentsAt(i, kComo);
+    // Só com uma "Nova guia" sem uso, fechar abriria outra igual.
+    if (fechar.empty() ||
+        (faixa.length() == 1 &&
+         NovaGuiaSemUso(model_->GetWebContentsAt(fechar.front())))) {
+      if (!desfazer::TemAcao(browser_)) {
+        desfazer::Avisar(browser_, u"Nenhuma aba pra fechar");
+      }
+      return;
     }
+    FecharComDesfazer(*grupo, fechar);
   }
 
   void IrParaPosicao(size_t posicao) {
@@ -1081,15 +1144,39 @@ class FaixaDeEspacos : public views::View,
     }
     const std::optional<tab_groups::TabGroupId> origem =
         model_->GetTabGroupForTab(index);
-    const bool era_ativa = index == model_->active_index();
+    // Com várias selecionadas (Ctrl+clique), vão todas, como no "Mover abas
+    // para uma nova janela". Se a seleção é só a divisão da clicada, continua
+    // indo só a metade. As de sites fixados ficam: são do espaço.
+    tabs::TabInterface* const clicada = model_->GetTabAtIndex(index);
+    const bool so_a_divisao =
+        clicada->IsSplit() &&
+        model_->selection_model().size() ==
+            model_->GetSplitData(*clicada->GetSplit())->ListTabs().size();
+    std::vector<int> indices;
+    if (model_->IsTabSelected(index) && !so_a_divisao) {
+      for (int i = 0; i < model_->count(); ++i) {
+        if (i == index ||
+            (model_->IsTabSelected(i) && !model_->IsTabPinned(i) &&
+             model_->GetTabGroupForTab(i) == origem &&
+             !fixos::SiteDaAba(model_->GetWebContentsAt(i)))) {
+          indices.push_back(i);
+        }
+      }
+    } else {
+      indices.push_back(index);
+    }
+    const bool era_ativa =
+        std::ranges::contains(indices, model_->active_index());
+    const tabs::TabHandle movida =
+        era_ativa ? model_->GetActiveTab()->GetHandle() : clicada->GetHandle();
     if (std::optional<tab_groups::TabGroupId> destino =
             GrupoDoEspaco(espaco)) {
       if (destino == origem) {
         return;
       }
-      model_->AddToExistingGroup({index}, *destino, /*add_to_end=*/true);
+      model_->AddToExistingGroup(indices, *destino, /*add_to_end=*/true);
     } else {
-      const tab_groups::TabGroupId grupo = model_->AddToNewGroup({index});
+      const tab_groups::TabGroupId grupo = model_->AddToNewGroup(indices);
       Ligar(grupo, espaco);
     }
     // Como no Zen: quem move a aba fica no espaço; a aba ativa passa pra
@@ -1104,15 +1191,19 @@ class FaixaDeEspacos : public views::View,
       if (grupo && grupo->GetFirstTab()) {
         model_->ActivateTabAt(model_->GetIndexOfTab(grupo->GetFirstTab()));
       } else {
+        // A janela segue a aba, não a última usada de lá.
+        ultima_aba_[espaco] = movida;
         Focar(espaco);
       }
     }
   }
 
-  // Fecha as abas do espaço nesta janela (antes, se a janela está nele,
-  // passa pro espaço seguinte).
+  // A exclusão do espaço, nesta janela: fecha as abas dele (antes, se a janela
+  // está nele, passa pro espaço seguinte). Uma página que confere algo antes
+  // de sair (beforeunload) fecha depois, ou fica, se a pessoa desistir: até
+  // lá o espaço segue em `excluindo_` (ConferirExclusoes).
   void FecharEspaco(const std::string& espaco) {
-    if (anonima_) {
+    if (anonima_ || excluindo_.contains(espaco)) {
       return;
     }
     std::optional<tab_groups::TabGroupId> grupo = GrupoDoEspaco(espaco);
@@ -1131,9 +1222,36 @@ class FaixaDeEspacos : public views::View,
         }
       }
     }
-    if (model_->group_model()->ContainsTabGroup(*grupo)) {
-      model_->CloseAllTabsInGroup(*grupo);
+    if (!model_->group_model()->ContainsTabGroup(*grupo)) {
+      return;
     }
+    std::vector<int> indices;
+    const gfx::Range faixa =
+        model_->group_model()->GetTabGroup(*grupo)->ListTabs();
+    for (size_t i = faixa.start(); i < faixa.end(); ++i) {
+      indices.push_back(static_cast<int>(i));
+    }
+    excluindo_.insert_or_assign(espaco, Exclusao{*grupo, Abas(indices)});
+    model_->CloseAllTabsInGroup(*grupo);
+    if (!model_->group_model()->ContainsTabGroup(*grupo)) {
+      excluindo_.erase(espaco);
+    }
+  }
+
+  // Tira o espaço da lista, com os fixados dele, se nenhuma janela do perfil
+  // ainda espera uma página dele fechar. Tirar antes deixava o grupo vivo sem
+  // espaço, e o Garantir criava outro com o mesmo nome, sem container nem
+  // fixados.
+  static void ConcluirExclusao(Profile* perfil, const std::string& espaco) {
+    if (!Get(perfil, espaco) || !PodeRemover(perfil, espaco) ||
+        std::ranges::any_of(Faixas(), [&](const auto& janela) {
+          return janela.first->GetProfile() == perfil &&
+                 janela.second->excluindo_.contains(espaco);
+        })) {
+      return;
+    }
+    Remover(perfil, espaco);
+    fixos::RemoverEspaco(perfil, espaco);
   }
 
   Profile* PerfilDaJanela() const { return Perfil(); }
@@ -1150,7 +1268,11 @@ class FaixaDeEspacos : public views::View,
     if (anonima_) {
       return;  // Voltar/avançar e a rolagem na lateral ficam os de sempre.
     }
+    janela_da_faixa_.Observe(GetWidget());
     lateral_->AddPreTargetHandler(&na_lateral_);
+    if (auto* janela = GetWidget()->GetNativeWindow()) {
+      com_alt_.emplace(this, janela);
+    }
     // A sessão restaurada chega depois: arruma no próximo giro.
     GarantirDepois();
   }
@@ -1160,7 +1282,33 @@ class FaixaDeEspacos : public views::View,
       foco->UnregisterAccelerators(this);
     }
     if (!anonima_) {
+      janela_da_faixa_.Reset();
+      com_alt_.reset();
       lateral_->RemovePreTargetHandler(&na_lateral_);
+    }
+  }
+
+  // --- views::WidgetObserver -----------------------------------------------
+
+  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
+    if (active) {
+      LembrarEspacoAtivo();
+    }
+  }
+  void OnWidgetDestroying(views::Widget* widget) override {
+    janela_da_faixa_.Reset();
+  }
+
+  // O espaço da janela em que a pessoa está é o das janelas novas (Ctrl+N).
+  // Só a troca de espaço marcava: com duas janelas em espaços diferentes, a
+  // nova nascia no da outra.
+  void LembrarEspacoAtivo() {
+    if (anonima_ || SessionRestore::IsRestoring(Perfil())) {
+      return;
+    }
+    const std::string espaco = EspacoDaPessoa();
+    if (!espaco.empty() && Ativo(Perfil()) != espaco) {
+      DefinirAtivo(Perfil(), espaco);
     }
   }
 
@@ -1285,7 +1433,13 @@ class FaixaDeEspacos : public views::View,
                                    /*ativar=*/true);
       return true;
     }
-    if (acao == "fechar_repetidas") {
+    if (acao == "paleta") {
+      paleta::Abrir(browser_);
+    } else if (acao == "apagar_do_site") {
+      if (content::WebContents* ativa = model_->GetActiveWebContents()) {
+        apagador::Comecar(ativa);
+      }
+    } else if (acao == "fechar_repetidas") {
       FecharRepetidas();
     } else if (acao == "copiar_enderecos") {
       CopiarEnderecos();
@@ -1499,6 +1653,9 @@ class FaixaDeEspacos : public views::View,
       TabStripModel* tab_strip_model,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override {
+    if (change.type() == TabStripModelChange::kRemoved && !excluindo_.empty()) {
+      GarantirDepois();
+    }
     if (change.type() == TabStripModelChange::kInserted) {
       if (TabDragController::IsActive()) {
         for (const auto& inserida : change.GetInsert()->contents) {
@@ -1528,14 +1685,26 @@ class FaixaDeEspacos : public views::View,
     if (new_focused_group_id) {
       if (std::optional<std::string> espaco =
               EspacoDoGrupo(Perfil(), new_focused_group_id->ToString())) {
+        // Na sessão voltando, os grupos já chegam ligados aos espaços
+        // (containers::LigarGrupoRestaurado) e as abas passam pelo foco uma
+        // a uma: não é troca de ninguém.
+        const bool restaurando = SessionRestore::IsRestoring(Perfil());
         // O temporário não vira o ativo: janela nova não nasce nele.
         if (!Temporario(*espaco)) {
-          DefinirAtivo(Perfil(), *espaco);
+          if (!restaurando) {
+            DefinirAtivo(Perfil(), *espaco);
+          }
           espaco_da_pessoa_ = *espaco;
         }
         if (!TabDragController::IsActive()) {
-          if (!espaco_visivel_.empty() && espaco_visivel_ != *espaco) {
+          if (!restaurando && !espaco_visivel_.empty() &&
+              espaco_visivel_ != *espaco) {
             AnimarTroca(espaco_visivel_, *espaco);
+            // Depois do layout e de a aba do espaço entrar em uso.
+            base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+                FROM_HERE, base::BindOnce(&FaixaDeEspacos::AvisarTroca,
+                                          weak_factory_.GetWeakPtr(), *espaco,
+                                          PraFrente(espaco_visivel_, *espaco)));
           }
           espaco_visivel_ = *espaco;
         }
@@ -1545,6 +1714,16 @@ class FaixaDeEspacos : public views::View,
       GarantirDepois();
     }
     AtualizarDepois();
+  }
+
+  void TabGroupedStateChanged(TabStripModel* tab_strip_model,
+                              std::optional<tab_groups::TabGroupId> old_group,
+                              std::optional<tab_groups::TabGroupId> new_group,
+                              tabs::TabInterface* tab,
+                              int index) override {
+    if (new_group && EspacoDoGrupo(Perfil(), new_group->ToString())) {
+      GravarEspacoNaSessao(tab, *new_group);
+    }
   }
 
   void OnTabGroupAdded(const tab_groups::TabGroupId& group_id) override {
@@ -1565,6 +1744,12 @@ class FaixaDeEspacos : public views::View,
     // aba nova aqui estragava o "continuar de onde parou": o espaço em uso
     // voltava só com uma "Nova guia".
     if (model_->closing_all()) {
+      return;
+    }
+    // O espaço está sendo excluído: continua ligado até a última página
+    // fechar (ConferirExclusoes), e a janela não o mantém.
+    if (Excluindo(group_id)) {
+      GarantirDepois();
       return;
     }
     // A última aba do espaço fechou: como no Zen, a janela fica no espaço,
@@ -1605,6 +1790,10 @@ class FaixaDeEspacos : public views::View,
       return;
     }
     if (change.type != TabGroupChange::kClosed) {
+      return;
+    }
+    if (Excluindo(change.group)) {
+      GarantirDepois();
       return;
     }
     const TabGroupChange::CloseChange* fechou = change.GetCloseChange();
@@ -1867,6 +2056,118 @@ class FaixaDeEspacos : public views::View,
   void Ligar(const tab_groups::TabGroupId& grupo, const std::string& espaco) {
     LigarGrupo(Perfil(), grupo.ToString(), espaco);
     AplicarVisual(grupo, espaco);
+    if (!model_->group_model()->ContainsTabGroup(grupo)) {
+      return;
+    }
+    const gfx::Range faixa =
+        model_->group_model()->GetTabGroup(grupo)->ListTabs();
+    for (size_t i = faixa.start(); i < faixa.end(); ++i) {
+      GravarEspacoNaSessao(model_->GetTabAtIndex(static_cast<int>(i)), grupo);
+    }
+  }
+
+  // O espaço vai com a aba na sessão gravada: os grupos voltam com id novo, e
+  // é por ele que cada um reencontra o espaço (containers.h). Vazio apaga o
+  // de antes: a aba foi pro grupo de um temporário.
+  void GravarEspacoNaSessao(tabs::TabInterface* aba,
+                            const tab_groups::TabGroupId& grupo) {
+    if (SessionService* sessao =
+            SessionServiceFactory::GetForProfileIfExisting(Perfil())) {
+      sessao->AddTabExtraData(
+          browser_->GetSessionID(),
+          sessions::SessionTabHelper::IdForTab(aba->GetContents()),
+          containers::kSessaoEspacoKey,
+          containers::EspacoParaSessao(Perfil(), grupo.ToString())
+              .value_or(std::string()));
+    }
+  }
+
+  // --- Exclusão do espaço ---------------------------------------------------
+
+  // As abas do espaço nesta janela quando a exclusão começou.
+  struct Exclusao {
+    tab_groups::TabGroupId grupo;
+    std::vector<tabs::TabHandle> abas;
+  };
+
+  bool Excluindo(const tab_groups::TabGroupId& grupo) const {
+    return std::ranges::any_of(excluindo_, [&grupo](const auto& exclusao) {
+      return exclusao.second.grupo == grupo;
+    });
+  }
+
+  // As exclusões que esperavam uma página fechar.
+  void ConferirExclusoes() {
+    // Fechar e concluir mexem no mapa.
+    std::vector<std::string> ids;
+    for (const auto& [espaco, exclusao] : excluindo_) {
+      ids.push_back(espaco);
+    }
+    for (const std::string& espaco : ids) {
+      const auto it = excluindo_.find(espaco);
+      if (it == excluindo_.end()) {
+        continue;
+      }
+      std::vector<int> abertas;
+      for (const tabs::TabHandle& handle : it->second.abas) {
+        tabs::TabInterface* aba = handle.Get();
+        const int index =
+            aba ? model_->GetIndexOfTab(aba) : TabStripModel::kNoTab;
+        if (index != TabStripModel::kNoTab && !model_->IsTabPinned(index)) {
+          abertas.push_back(index);
+        }
+      }
+      const bool tem_grupo =
+          model_->group_model()->ContainsTabGroup(it->second.grupo);
+      if (tem_grupo && !abertas.empty()) {
+        continue;  // Falta a resposta de alguma página.
+      }
+      const bool fechou_alguma = abertas.size() < it->second.abas.size();
+      excluindo_.erase(it);
+      if (!abertas.empty()) {
+        // O Chromium desfaz o grupo quando a pessoa fica na página.
+        DesistirDaExclusao(espaco, std::move(abertas), fechou_alguma);
+        continue;
+      }
+      // Com a janela no espaço (o "Sair do site?" traz a página pra frente), a
+      // última aba que fecha deixa uma nova no lugar: fecha essa também.
+      if (tem_grupo) {
+        FecharEspaco(espaco);
+      }
+      ConcluirExclusao(Perfil(), espaco);
+    }
+  }
+
+  // A pessoa ficou numa página do espaço: ele continua, com as abas que
+  // sobraram, em todas as janelas.
+  void DesistirDaExclusao(const std::string& espaco,
+                          std::vector<int> abas,
+                          bool fechou_alguma) {
+    for (const auto& [janela, faixa] : Faixas()) {
+      if (janela->GetProfile() == Perfil()) {
+        faixa->excluindo_.erase(espaco);
+      }
+    }
+    if (!Get(Perfil(), espaco)) {
+      return;
+    }
+    std::ranges::sort(abas);
+    const bool em_uso = std::ranges::contains(abas, model_->active_index());
+    std::optional<tab_groups::TabGroupId> grupo = GrupoDoEspaco(espaco);
+    if (grupo) {
+      MoverParaGrupo(Abas(abas), *grupo, /*no_fim=*/true);
+    } else {
+      grupo = model_->AddToNewGroup(abas);
+      Ligar(*grupo, espaco);
+    }
+    if (em_uso) {
+      model_->EnterFocusMode(*grupo);
+    }
+    desfazer::Avisar(browser_,
+                     fechou_alguma
+                         ? u"O espaço continua. Ctrl+Shift+T traz as abas que "
+                           u"fecharam"
+                         : u"O espaço continua: uma página ficou aberta");
   }
 
   void AplicarVisual(const tab_groups::TabGroupId& grupo,
@@ -2097,6 +2398,7 @@ class FaixaDeEspacos : public views::View,
     }
     Profile* perfil = Perfil();
 
+    ConferirExclusoes();
     if (!LigarGruposNovos()) {
       return;
     }
@@ -2107,6 +2409,10 @@ class FaixaDeEspacos : public views::View,
       limpou_temporarios_ = true;
       LimparTemporarios(perfil->GetWeakPtr(), /*tentativas=*/0);
       PodarGruposUmaVez(perfil);
+      // Na sessão voltando, a troca de espaço não marca o ativo.
+      if (GetWidget() && GetWidget()->IsActive()) {
+        LembrarEspacoAtivo();
+      }
     }
 
     // A última aba de um espaço fechou: reabre o espaço com aba nova.
@@ -2419,9 +2725,7 @@ class FaixaDeEspacos : public views::View,
       // A metade de uma divisão (Ctrl+Alt+V/H na Nova guia) fica.
       tabs::TabInterface* tab = model_->GetTabAtIndex(static_cast<int>(i));
       if (aba && aba != model_->GetActiveWebContents() && !aba->IsLoading() &&
-          !(tab && tab->IsSplit()) &&
-          aba->GetVisibleURL() == GURL(chrome::kChromeUINewTabURL) &&
-          aba->GetController().GetEntryCount() <= 1) {
+          !(tab && tab->IsSplit()) && NovaGuiaSemUso(aba)) {
         vazias.push_back(aba);
       }
     }
@@ -2437,6 +2741,47 @@ class FaixaDeEspacos : public views::View,
     // Espaço apagado: os grupos dele ficam soltos e o Garantir religa.
     GarantirDepois();
     AtualizarDepois();
+    // O container do espaço pode ter mudado.
+    RepintarAbasDepois();
+  }
+
+  void RepintarAbasDepois() {
+    if (repintura_pendente_) {
+      return;
+    }
+    repintura_pendente_ = true;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&FaixaDeEspacos::RepintarAbas,
+                                  weak_factory_.GetWeakPtr()));
+  }
+
+  void RepintarAbas() {
+    repintura_pendente_ = false;
+    if (views::View* lista = ListaDeAbas()) {
+      Repintar(lista);
+    }
+  }
+
+  static void Repintar(views::View* raiz) {
+    if (views::IsViewClass<TabView>(raiz)) {
+      raiz->SchedulePaint();
+      return;
+    }
+    for (views::View* filho : raiz->children()) {
+      Repintar(filho);
+    }
+  }
+
+  // Trocou de espaço: o aviso de abas fechadas era do espaço que saiu, e com
+  // a lateral escondida o letreiro diz qual entrou.
+  void AvisarTroca(const std::string& espaco, bool pra_frente) {
+    if (espaco_visivel_ != espaco || model_->closing_all()) {
+      return;  // Já é outro: vale o aviso dele.
+    }
+    desfazer::Dispensar(browser_);
+    if (const std::optional<Espaco> dados = Get(Perfil(), espaco)) {
+      letreiro::Mostrar(browser_, lateral_, *dados, pra_frente);
+    }
   }
 
   void RegistrarAtalhos() {
@@ -2643,6 +2988,46 @@ class FaixaDeEspacos : public views::View,
   static constexpr int kSemContainer = 100;
   static constexpr int kPrimeiroContainer = 101;
 
+  // A página recebe o mouse pela janela nativa, antes das Views da lateral.
+  // Interceptar aqui também evita que um clique com Alt na lateral gire duas
+  // vezes. Cada janela cuida só dos próprios espaços.
+  class TrocaComAlt : public ui::EventHandler {
+   public:
+    TrocaComAlt(FaixaDeEspacos* faixa, aura::Window* janela) : faixa_(faixa) {
+      janela_.Observe(janela);
+    }
+
+    void OnMouseEvent(ui::MouseEvent* event) override {
+      const int botao = event->changed_button_flags() & kBotoesLaterais;
+      if (!botao) {
+        return;
+      }
+      if (event->type() == ui::EventType::kMousePressed) {
+        capturados_ &= ~botao;
+        if (!event->IsAltDown() || event->IsAltGrDown() ||
+            event->IsControlDown() || event->IsShiftDown() ||
+            event->IsCommandDown()) {
+          return;
+        }
+        capturados_ |= botao;
+        event->StopPropagation();
+        faixa_->Girar(/*pra_frente=*/botao & ui::EF_FORWARD_MOUSE_BUTTON);
+      } else if (event->type() == ui::EventType::kMouseReleased &&
+                 (capturados_ & botao)) {
+        // O Chromium navega no mouse-up. Quem soltou Alt primeiro ainda
+        // está terminando o mesmo clique, agora sobre o espaço de destino.
+        capturados_ &= ~botao;
+        event->StopPropagation();
+      }
+    }
+
+   private:
+    raw_ptr<FaixaDeEspacos> faixa_;
+    int capturados_ = 0;
+    base::ScopedObservation<ui::EventTarget, ui::EventHandler> janela_{this};
+  };
+
+  std::optional<TrocaComAlt> com_alt_;
   raw_ptr<views::View> lateral_;
   raw_ptr<BrowserWindowInterface> browser_;
   TrocaNaLateral na_lateral_{
@@ -2655,7 +3040,13 @@ class FaixaDeEspacos : public views::View,
   PrefChangeRegistrar prefs_;
   std::map<ui::Accelerator, std::string> acoes_;
   std::map<std::string, tabs::TabHandle> ultima_aba_;
+  base::ScopedObservation<views::Widget, views::WidgetObserver>
+      janela_da_faixa_{this};
   std::string espaco_a_manter_;
+  // As abas fechadas de uma vez, até o aviso com "Desfazer" sair.
+  std::unique_ptr<desfazer::Fechamento> fechamento_;
+  // Espaços sendo excluídos com uma página ainda por fechar nesta janela.
+  std::map<std::string, Exclusao> excluindo_;
   // Grupos que nasceram fora de arrasto e da sessão, ainda sem espaço, e
   // quando (LigarGruposNovos).
   std::map<tab_groups::TabGroupId, base::TimeTicks> novos_;
@@ -2695,6 +3086,7 @@ class FaixaDeEspacos : public views::View,
   views::ViewTracker titulo_do_cabecalho_;
   bool atualizacao_pendente_ = false;
   bool garantia_pendente_ = false;
+  bool repintura_pendente_ = false;
   // Cor do espaço da janela (nada = sem espaço focado) e o grupo focado de
   // quando foi calculada, ver Tom e AtualizarTom.
   mutable std::optional<SkColor> tom_;
@@ -2865,8 +3257,12 @@ void Excluir(Profile* profile, const std::string& espaco) {
   for (FaixaDeEspacos* faixa : faixas) {
     faixa->FecharEspaco(espaco);
   }
-  Remover(profile, espaco);
-  fixos::RemoverEspaco(profile, espaco);
+  FaixaDeEspacos::ConcluirExclusao(profile, espaco);
+}
+
+bool NovaGuiaSemUso(content::WebContents* aba) {
+  return aba->GetVisibleURL() == GURL(chrome::kChromeUINewTabURL) &&
+         aba->GetController().GetEntryCount() <= 1;
 }
 
 }  // namespace navegador::espacos

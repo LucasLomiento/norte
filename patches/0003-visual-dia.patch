@@ -1,14 +1,16 @@
 diff --git i/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html w/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
-index 1044c32c43..7e9a02b6e0 100644
+index 1044c32c43..a3ecf23de6 100644
 --- i/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
 +++ w/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
-@@ -1,56 +1,331 @@
+@@ -1,56 +1,569 @@
  <!doctype html>
 -<html dir="$i18n{textdirection}" lang="$i18n{language}"
 -    $i18n{hascustombackground} $i18n{isdark} $i18n{webuiRoundedIconsAttribute}>
 +<!-- navegador: nova aba calma, no desenho do navegador (o "Noite elétrica"
-+     do Resenha): hora e data grandes no centro e os atalhos embaixo. A busca é pela barra de endereço, que já
-+     abre focada. O que aparece se escolhe no "Personalizar" do canto. -->
++     do Resenha): hora e data grandes no centro, as abas fechadas há pouco e
++     os atalhos embaixo, com a luz do espaço por trás. A busca é pela barra de
++     endereço, que já abre focada. O que aparece se escolhe no "Personalizar"
++     do canto. -->
 +<html dir="$i18n{textdirection}" lang="$i18n{language}" $i18n{isdark}>
    <head>
      <meta charset="utf-8">
@@ -28,17 +30,28 @@ index 1044c32c43..7e9a02b6e0 100644
 +        --texto: #18181b;
 +        --texto-2: #52525b;
 +        --texto-3: #71717a;
-+        --linha: rgba(0, 0, 0, .08);
 +        --linha-forte: rgba(0, 0, 0, .12);
 +        --hover: rgba(0, 0, 0, .045);
-+        --selecionado: rgba(0, 0, 0, .07);
++        --selecionado: rgba(0, 0, 0, .08);
 +        --acento: #2b6cf5;
-+        --acento-texto: #2b6cf5;
-+        --luz: rgba(43, 108, 245, .07);
 +        --sombra: 0 24px 60px -18px rgba(0, 0, 0, .25),
 +                  0 6px 18px rgba(0, 0, 0, .08);
++        --suave: cubic-bezier(.2, .8, .2, 1);
 +        --fonte: 'Geist', 'Geist Variable', 'Inter', system-ui, sans-serif;
 +        --fonte-titulo: 'Bricolage Grotesque', var(--fonte);
++        /* A luz: a claridade em que a cor do espaço acende neste tema e a
++           força dela no centro, na hora mais forte do dia. */
++        --luz-claridade: .66;
++        --luz-forca: .2;
++        --nada: #fff;
++        --mistura: multiply;
++        --grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='g' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .05 -.021'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23g)'/%3E%3C/svg%3E");
++        /* Postas pelo script: a cor do espaço (sem ela, luz nenhuma no claro
++           e quase nenhuma no escuro) e a hora do dia. */
++        --cor: #808080;
++        --luz-x: 30%;
++        --luz-y: 16%;
++        --luz-hora: 1;
 +        /* O script da página põe a cor do tema por cima; a nossa vale. */
 +        background-color: var(--fundo) !important;
 +        background-image: none !important;
@@ -56,12 +69,14 @@ index 1044c32c43..7e9a02b6e0 100644
 +          --texto: #f4f4f5;
 +          --texto-2: #aaaab3;
 +          --texto-3: #888892;
-+          --linha: rgba(255, 255, 255, .07);
 +          --linha-forte: rgba(255, 255, 255, .12);
-+          --hover: rgba(255, 255, 255, .045);
-+          --selecionado: rgba(255, 255, 255, .08);
-+          --acento-texto: #7aaaff;
-+          --luz: rgba(79, 140, 255, .08);
++          --hover: rgba(255, 255, 255, .05);
++          --selecionado: rgba(255, 255, 255, .09);
++          --luz-claridade: .68;
++          --luz-forca: .14;
++          --nada: #000;
++          --mistura: screen;
++          --grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='g' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 -.021'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23g)'/%3E%3C/svg%3E");
 +          --sombra: 0 34px 80px -20px rgba(0, 0, 0, .82),
 +                    0 8px 24px rgba(0, 0, 0, .4);
          }
@@ -71,34 +86,106 @@ index 1044c32c43..7e9a02b6e0 100644
 -        background-image: image-set(
 -            url(chrome://theme/IDR_THEME_NTP_BACKGROUND?$i18n{themeId}) 1x,
 -            url(chrome://theme/IDR_THEME_NTP_BACKGROUND@2x?$i18n{themeId}) 2x);
--      }
--
-       body {
-         align-items: center;
-+        /* Uma luz azul bem fraca no alto à esquerda, que some no meio. */
-+        background: radial-gradient(70% 60% at 12% 0%, var(--luz),
-+                                    transparent 70%);
-+        box-sizing: border-box;
++      body {
 +        color: var(--texto);
-         display: flex;
-+        flex-direction: column;
-+        font-family: var(--fonte);
-         height: 100vh;
-         justify-content: center;
-         margin: 0;
-+        padding-bottom: 6vh;
++        margin: 0;
++        min-height: 100%;
 +        user-select: none;
 +        -webkit-font-smoothing: antialiased;
+       }
+ 
+-      body {
++      /* A luz do espaço: duas elipses, a da cor dele e, do lado oposto, uma
++         mais fraca no matiz vizinho. A queda é (1 - t)², sem inclinação no
++         fim: nenhuma borda onde a luz acaba. Elas são opacas e se misturam ao
++         fundo (tela no escuro, multiplicação no claro): um degradê
++         transparente tão fraco fica em anéis, porque o pontilhado que
++         disfarça os degraus não vale pra transparência. Por cima, um grão
++         fino e o fundo voltando no alto da página, que encosta na barra de
++         navegação (a luz começava ali com força total, num corte reto). É
++         parada: só muda com a hora, uma vez por minuto. */
++      .luz {
++        --tom: oklch(from var(--cor) var(--luz-claridade) min(c, .17) h);
++        --vizinho: oklch(from var(--cor) var(--luz-claridade)
++                         min(c, .15) calc(h + 34));
++        --f: calc(var(--luz-hora) * var(--luz-forca));
++        --g: calc(var(--f) * .5);
++        background:
++            linear-gradient(
++                var(--fundo),
++                rgb(from var(--fundo) r g b / .94) 24px,
++                rgb(from var(--fundo) r g b / .75) 64px,
++                rgb(from var(--fundo) r g b / .44) 112px,
++                rgb(from var(--fundo) r g b / .14) 168px,
++                rgb(from var(--fundo) r g b / 0) 220px),
++            var(--grao),
++            radial-gradient(
++                64% 78% at var(--luz-x) var(--luz-y),
++                color-mix(in srgb, var(--tom) calc(var(--f) * 100%), var(--nada)),
++                color-mix(in srgb, var(--tom) calc(var(--f) * 64%), var(--nada)) 20%,
++                color-mix(in srgb, var(--tom) calc(var(--f) * 36%), var(--nada)) 40%,
++                color-mix(in srgb, var(--tom) calc(var(--f) * 16%), var(--nada)) 60%,
++                color-mix(in srgb, var(--tom) calc(var(--f) * 4%), var(--nada)) 80%,
++                var(--nada)),
++            radial-gradient(
++                58% 66% at calc(100% - var(--luz-x))
++                    calc(104% - var(--luz-y) * .5),
++                color-mix(in srgb, var(--vizinho) calc(var(--g) * 100%), var(--nada)),
++                color-mix(in srgb, var(--vizinho) calc(var(--g) * 64%), var(--nada)) 20%,
++                color-mix(in srgb, var(--vizinho) calc(var(--g) * 36%), var(--nada)) 40%,
++                color-mix(in srgb, var(--vizinho) calc(var(--g) * 16%), var(--nada)) 60%,
++                color-mix(in srgb, var(--vizinho) calc(var(--g) * 4%), var(--nada)) 80%,
++                var(--nada)),
++            var(--fundo);
++        background-blend-mode:
++            normal, normal, var(--mistura), var(--mistura);
++        inset: 0;
++        pointer-events: none;
++        position: fixed;
++      }
++
++      /* Espaço preto, cinza ou branco (e aba sem espaço): tingir com uma cor
++         sem matiz vira mancha. No escuro, um clarão branco que mal se nota;
++         no claro, nada. */
++      html:not([com-cor]) .luz {
++        display: none;
++      }
++
++      @media (prefers-color-scheme: dark) {
++        html:not([com-cor]) .luz {
++          --luz-forca: .035;
++          --tom: #fff;
++          --vizinho: #fff;
++          display: block;
++        }
++      }
++
++      .centro {
+         align-items: center;
++        box-sizing: border-box;
+         display: flex;
+-        height: 100vh;
++        flex-direction: column;
++        font-family: var(--fonte);
++        justify-content: safe center;
++        min-height: 100vh;
++        /* Um pouco acima do meio exato, e sempre livre da linha do pé. */
++        padding: 40px 24px calc(56px + 4vh);
++        position: relative;
 +      }
 +
 +      .hora {
 +        font-family: var(--fonte-titulo);
-+        font-feature-settings: "tnum";
-+        font-size: clamp(64px, 10vw, 116px);
++        font-size: clamp(64px, min(10vw, 17vh), 124px);
 +        font-variation-settings: "opsz" 96;
 +        font-weight: 300;
-+        letter-spacing: -0.035em;
++        letter-spacing: -0.04em;
 +        line-height: 1;
++      }
++
++      .hora .literal {
++        display: inline-block;
++        transform: translateY(-.075em);
 +      }
 +
 +      .data {
@@ -106,11 +193,76 @@ index 1044c32c43..7e9a02b6e0 100644
 +        font-size: 15px;
 +        font-weight: 450;
 +        letter-spacing: .005em;
-+        margin-top: 16px;
++        line-height: 20px;
++        margin-top: clamp(10px, 1.8vh, 18px);
 +      }
 +
 +      .data::first-letter {
 +        text-transform: uppercase;
++      }
++
++      /* "Continuar": as abas fechadas há pouco, numa linha só. Quando falta
++         largura, cada botão fica no máximo com a parte dele e corta o
++         título; os curtos continuam inteiros. */
++      .continuar {
++        display: flex;
++        gap: 6px;
+         justify-content: center;
+-        margin: 0;
++        margin-top: clamp(20px, 3.4vh, 32px);
++        width: min(100%, 780px);
++      }
++
++      .continuar button {
++        align-items: center;
++        background: var(--hover);
++        border: 0;
++        border-radius: 8px;
++        box-sizing: border-box;
++        color: var(--texto-2);
++        cursor: pointer;
++        display: flex;
++        flex: none;
++        font-family: var(--fonte);
++        font-size: 12.5px;
++        font-weight: 450;
++        gap: 8px;
++        height: 32px;
++        max-width: min(188px, 25% - 5px);
++        padding: 0 12px 0 10px;
++        transition: background-color .15s, color .15s;
++      }
++
++      .continuar button:hover {
++        background: var(--selecionado);
++        color: var(--texto);
++      }
++
++      .continuar button:active {
++        background: var(--linha-forte);
++      }
++
++      .continuar img {
++        border-radius: 3px;
++        flex: none;
++        height: 16px;
++        width: 16px;
++      }
++
++      .continuar span {
++        overflow: hidden;
++        text-overflow: ellipsis;
++        white-space: nowrap;
++      }
++
++      @media (max-width: 560px) {
++        .continuar button {
++          max-width: calc(50% - 3px);
++        }
++
++        .continuar button:nth-child(n + 3) {
++          display: none;
++        }
        }
  
        cr-most-visited {
@@ -123,17 +275,79 @@ index 1044c32c43..7e9a02b6e0 100644
 +        /* O tema do Chromium põe as cores dele direto no elemento. */
 +        --tile-background-color: var(--elevado) !important;
 +        --tile-hover-color: var(--hover) !important;
-+        margin-top: 48px;
++        /* "Criar atalho" e o aviso de desfazer, no desenho do painel
++           Personalizar (os tons do Chromium saem do tema: nesta página
++           neutra, davam campos esverdeados e botões em azul-pastel). */
++        --cr-dialog-background-color: var(--elevado);
++        --cr-dialog-border-radius: 14px;
++        --cr-dialog-font-family: var(--fonte);
++        --cr-dialog-width: min(400px, calc(100vw - 32px));
++        --cr-primary-text-color: var(--texto);
++        --color-textfield-filled-underline-focused: var(--acento);
++        --color-textfield-foreground-label: var(--texto-2);
++        --cr-hover-background-color: var(--hover);
++        --color-button-border: var(--linha-forte);
++        --color-button-foreground: var(--texto);
++        --color-button-background-prominent: var(--acento);
++        --color-button-foreground-prominent: #fff;
++        --color-toast-background: #27272a;
++        --color-toast-foreground: #f4f4f5;
++        --color-toast-button: #fff;
++        margin-top: clamp(20px, 4.4vh, 44px);
        }
  
 -      html[has-custom-background] cr-most-visited {
 -        --most-visited-text-shadow: 0 0 16px rgba(0, 0, 0, .3);
-+      .hora, .data {
-+        animation: chegar .26s cubic-bezier(.2, .8, .2, 1) both;
++      /* Sem nada em cima, os atalhos ficam no meio. */
++      cr-most-visited[sozinhos] {
++        margin-top: 0;
 +      }
 +
-+      cr-most-visited {
-+        animation: chegar .26s .06s cubic-bezier(.2, .8, .2, 1) both;
++      .contagem {
++        bottom: 16px;
++        color: var(--texto-3);
++        font-family: var(--fonte);
++        font-size: 12px;
++        font-variant-numeric: tabular-nums;
++        left: 64px;
++        line-height: 32px;
++        margin: 0;
++        overflow: hidden;
++        pointer-events: none;
++        position: fixed;
++        right: 64px;
++        text-align: center;
++        text-overflow: ellipsis;
++        white-space: nowrap;
++      }
++
++      /* Janela baixa demais: o pé cobriria os atalhos. */
++      @media (max-height: 540px) {
++        .contagem {
++          display: none;
++        }
++      }
++
++      /* A página só aparece com o que já se sabe dela no lugar, e entra uma
++         vez: ligar uma opção depois não repete a entrada. */
++      html:not([pronta]) :is(.luz, .centro, .contagem, .personalizar) {
++        visibility: hidden;
++      }
++
++      html[entrando] :is(.hora, .data, .continuar, cr-most-visited) {
++        animation: chegar .22s var(--suave) both;
++      }
++
++      html[entrando] .continuar {
++        animation-delay: .03s;
++      }
++
++      html[entrando] cr-most-visited {
++        animation-delay: .06s;
++      }
++
++      html[entrando] :is(.luz, .contagem, .personalizar) {
++        animation: clarear .22s ease-out both;
 +      }
 +
 +      @keyframes chegar {
@@ -143,9 +357,9 @@ index 1044c32c43..7e9a02b6e0 100644
 +        }
 +      }
 +
-+      @media (prefers-reduced-motion: reduce) {
-+        .hora, .data, cr-most-visited, .painel {
-+          animation: none !important;
++      @keyframes clarear {
++        from {
++          opacity: 0;
 +        }
 +      }
 +
@@ -155,57 +369,46 @@ index 1044c32c43..7e9a02b6e0 100644
 +
 +      /* Personalizar: botão discreto no canto e um painel pequeno (o
 +         Popover do Resenha: elevado, fio de 1 px, sombra grande). */
-+      html {
-+        --painel-fundo: var(--elevado);
-+        --painel-borda: var(--linha-forte);
-+        --painel-sombra: var(--sombra);
-+        --controle: var(--hover);
-+        --controle-ativo: var(--selecionado);
-+        --chave-desligada: var(--linha-forte);
-+        --destaque: var(--acento);
-+      }
-+
 +      .personalizar {
 +        align-items: center;
 +        background: transparent;
 +        border: 0;
 +        border-radius: 999px;
 +        bottom: 16px;
-+        color: var(--texto-2);
++        color: var(--texto-3);
 +        cursor: pointer;
 +        display: flex;
 +        height: 32px;
 +        justify-content: center;
-+        opacity: .6;
 +        position: fixed;
 +        right: 16px;
-+        transition: opacity .15s, background-color .15s;
++        transition: background-color .15s, color .15s;
 +        width: 32px;
 +      }
 +
 +      .personalizar:hover,
 +      .personalizar[aria-expanded=true] {
-+        background: var(--controle);
-+        opacity: 1;
-+      }
-+
-+      .personalizar:focus-visible {
-+        outline: 2px solid var(--destaque);
++        background: var(--selecionado);
++        color: var(--texto);
 +      }
 +
 +      .painel {
-+        background: var(--painel-fundo);
-+        border: 1px solid var(--painel-borda);
-+        border-radius: 16px;
++        animation: abrir .14s var(--suave) both;
++        background: var(--elevado);
++        border: 1px solid var(--linha-forte);
++        border-radius: 12px;
 +        bottom: 56px;
-+        box-shadow: var(--painel-sombra), inset 0 1px 0 rgba(255, 255, 255, .055);
++        box-shadow: var(--sombra), inset 0 1px 0 rgba(255, 255, 255, .055);
 +        box-sizing: border-box;
++        font-family: var(--fonte);
 +        font-size: 13px;
++        max-height: calc(100vh - 72px);
++        overflow-y: auto;
 +        padding: 12px;
 +        position: fixed;
 +        right: 16px;
-+        width: 272px;
-+        animation: abrir .14s cubic-bezier(.2, .8, .2, 1) both;
++        transform-origin: bottom right;
++        width: 288px;
 +      }
 +
 +      @keyframes abrir {
@@ -219,29 +422,40 @@ index 1044c32c43..7e9a02b6e0 100644
 +        font-family: var(--fonte-titulo);
 +        font-size: 15px;
 +        font-weight: 600;
-+        margin: 2px 2px 10px;
++        margin: 2px 4px 8px;
 +      }
 +
 +      .painel .linha {
 +        align-items: center;
-+        border-radius: 6px;
++        border-radius: 8px;
 +        cursor: pointer;
 +        display: flex;
++        gap: 12px;
 +        justify-content: space-between;
-+        padding: 6px 2px;
++        line-height: 18px;
++        min-height: 20px;
++        padding: 7px 4px;
++      }
++
++      .painel small {
++        color: var(--texto-3);
++        display: block;
++        font-size: 12px;
++        line-height: 16px;
 +      }
 +
 +      .painel .rotulo {
 +        color: var(--texto-2);
 +        font-size: 12px;
-+        margin: 10px 2px 6px;
++        margin: 10px 4px 6px;
 +      }
 +
 +      .chave {
 +        appearance: none;
-+        background: var(--chave-desligada);
++        background: var(--linha-forte);
 +        border-radius: 999px;
 +        cursor: pointer;
++        flex: none;
 +        height: 18px;
 +        margin: 0;
 +        position: relative;
@@ -258,25 +472,20 @@ index 1044c32c43..7e9a02b6e0 100644
 +        left: 2px;
 +        position: absolute;
 +        top: 2px;
-+        transition: transform .15s;
++        transition: transform .15s var(--suave);
 +        width: 14px;
 +      }
 +
 +      .chave:checked {
-+        background: var(--destaque);
++        background: var(--acento);
 +      }
 +
 +      .chave:checked::after {
 +        transform: translateX(12px);
 +      }
 +
-+      .chave:focus-visible {
-+        outline: 2px solid var(--destaque);
-+        outline-offset: 2px;
-+      }
-+
 +      .segmentos {
-+        background: var(--controle);
++        background: var(--hover);
 +        border-radius: 999px;
 +        display: flex;
 +        gap: 2px;
@@ -295,32 +504,53 @@ index 1044c32c43..7e9a02b6e0 100644
 +        font: inherit;
 +        font-size: 12px;
 +        padding: 5px 10px;
++        transition: background-color .15s, color .15s;
 +        white-space: nowrap;
 +      }
 +
++      .segmentos button:hover {
++        color: var(--texto);
++      }
++
 +      .segmentos button[aria-checked=true] {
-+        background: var(--controle-ativo);
++        background: var(--selecionado);
 +        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .055);
 +        color: var(--texto);
 +      }
 +
-+      .segmentos button:focus-visible {
-+        outline: 2px solid var(--destaque);
++      .painel .dica {
++        color: var(--texto-3);
++        font-size: 12px;
++        line-height: 16px;
++        margin: 8px 4px 2px;
 +      }
 +
-+      .painel .dica {
-+        color: var(--texto-2);
-+        font-size: 12px;
-+        line-height: 1.4;
-+        margin: 8px 2px 0;
++      :is(.continuar button, .personalizar, .chave,
++          .segmentos button):focus-visible {
++        outline: 2px solid var(--acento);
++        outline-offset: 1px;
++      }
++
++      @media (prefers-reduced-motion: reduce) {
++        *, *::after {
++          animation: none !important;
++          transition: none !important;
++        }
        }
      </style>
    </head>
    <body>
-+    <div class="hora" id="hora"></div>
-+    <div class="data" id="data"></div>
++    <div class="luz" aria-hidden="true"></div>
++    <main class="centro">
++      <time class="hora" id="hora"></time>
++      <div class="data" id="data"></div>
++      <nav class="continuar" id="continuar" aria-label="Fechadas há pouco"
++          hidden></nav>
++      <cr-most-visited id="atalhos"></cr-most-visited>
++    </main>
++    <p class="contagem" id="contagem" hidden></p>
      <script type="module" src="strings.m.js"></script>
-     <cr-most-visited></cr-most-visited>
+-    <cr-most-visited></cr-most-visited>
 +    <button class="personalizar" id="personalizar" title="Personalizar"
 +        aria-label="Personalizar a nova aba" aria-expanded="false"
 +        aria-controls="painel">
@@ -336,10 +566,20 @@ index 1044c32c43..7e9a02b6e0 100644
 +        aria-label="Personalizar a nova aba" hidden>
 +      <div class="titulo">Nova aba</div>
 +      <label class="linha">Hora
-+        <input type="checkbox" class="chave" id="opcao-hora">
++        <input type="checkbox" class="chave" id="opcao-hora" role="switch">
 +      </label>
 +      <label class="linha">Data
-+        <input type="checkbox" class="chave" id="opcao-data">
++        <input type="checkbox" class="chave" id="opcao-data" role="switch">
++      </label>
++      <label class="linha">
++        <span>Continuar<small>As abas fechadas há pouco</small></span>
++        <input type="checkbox" class="chave" id="opcao-continuar"
++            role="switch">
++      </label>
++      <label class="linha">
++        <span>Contagem<small>O que o bloqueador já barrou</small></span>
++        <input type="checkbox" class="chave" id="opcao-contagem"
++            role="switch">
 +      </label>
 +      <div class="rotulo" id="rotulo-atalhos">Atalhos</div>
 +      <div class="segmentos" id="segmentos" role="radiogroup"
@@ -356,10 +596,10 @@ index 1044c32c43..7e9a02b6e0 100644
      <link rel="stylesheet" href="chrome://resources/css/text_defaults_md.css">
    </body>
 diff --git i/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts w/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts
-index 8cfc7a0c15..b936abdb6b 100644
+index 8cfc7a0c15..f3e6c1201f 100644
 --- i/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts
 +++ w/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts
-@@ -6,6 +6,11 @@ import 'chrome://resources/cr_components/most_visited/most_visited.js';
+@@ -6,6 +6,12 @@ import 'chrome://resources/cr_components/most_visited/most_visited.js';
  
  import {assert} from 'chrome://resources/js/assert.js';
  import {skColorToRgba} from 'chrome://resources/js/color_utils.js';
@@ -367,46 +607,37 @@ index 8cfc7a0c15..b936abdb6b 100644
 +// Mojo em página nova, mas aqui é uma mensagem só.
 +// eslint-disable-next-line no-restricted-imports
 +import {addWebUiListener} from 'chrome://resources/js/cr.js';
++import {getFaviconUrl} from 'chrome://resources/js/icon.js';
 +import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
  
  import {browserProxyFactory} from './new_tab_page_third_party.mojom-webui.js';
  
-@@ -30,3 +35,130 @@ callbackRouter.setTheme.addListener(theme => {
+@@ -30,3 +36,290 @@ callbackRouter.setTheme.addListener(theme => {
    mostVisitedElement.theme = theme.mostVisited;
  });
  handler.updateTheme();
 +
-+// navegador: hora e data no centro da nova aba (no idioma do navegador).
-+function mostrarHora() {
-+  const agora = new Date();
-+  const idioma = document.documentElement.lang || undefined;
-+  const hora = document.querySelector('#hora');
-+  const data = document.querySelector('#data');
-+  if (hora) {
-+    hora.textContent = agora.toLocaleTimeString(
-+        idioma, {hour: '2-digit', minute: '2-digit'});
-+  }
-+  if (data) {
-+    data.textContent = agora.toLocaleDateString(
-+        idioma, {weekday: 'long', day: 'numeric', month: 'long'});
-+  }
-+}
-+mostrarHora();
-+// Acerta no começo de cada minuto.
-+setTimeout(() => {
-+  mostrarHora();
-+  setInterval(mostrarHora, 60 * 1000);
-+}, (60 - new Date().getSeconds()) * 1000);
-+
 +/* eslint-disable no-restricted-properties */
-+// navegador: o que aparece na nova aba (inicio.cc guarda nas prefs do
-+// perfil). As mudanças feitas nas Configurações chegam por
++// navegador: daqui pra baixo, a nova aba do Norte. Quem guarda as opções e
++// manda o estado é o inicio.cc: o primeiro vem com a página (loadTimeData) e
++// as mudanças (opções, cor do espaço, abas fechadas, contagem) chegam por
 +// 'navegador-inicio'.
-+interface OpcoesDoInicio {
++interface AbaFechada {
++  id: number;
++  titulo: string;
++  url: string;
++}
++
++interface Estado {
 +  hora: boolean;
 +  data: boolean;
++  continuar: boolean;
++  contagem: boolean;
 +  atalhos: number;  // 0 mais visitados, 1 meus atalhos, 2 nenhum.
-+  luz?: string;     // "r, g, b": a cor do espaço da aba (vazio: a azul).
++  cor: string;      // "#rrggbb" do espaço da aba; vazia num espaço sem cor.
++  fechadas: AbaFechada[];
++  carregando: boolean;  // As abas fechadas ainda estão sendo lidas do disco.
++  barrados: number;
 +}
 +
 +function elemento<T extends HTMLElement>(seletor: string): T {
@@ -415,49 +646,220 @@ index 8cfc7a0c15..b936abdb6b 100644
 +  return achado;
 +}
 +
++const raiz = document.documentElement;
++const idioma = raiz.lang || undefined;
++const hora = elemento<HTMLTimeElement>('#hora');
++const data = elemento('#data');
++const continuar = elemento('#continuar');
++const atalhos =
++    elemento<HTMLElement&{updateComplete: Promise<boolean>}>('#atalhos');
++const contagem = elemento('#contagem');
 +const botao = elemento<HTMLButtonElement>('#personalizar');
-+const painel = elemento<HTMLElement>('#painel');
-+const opcaoHora = elemento<HTMLInputElement>('#opcao-hora');
-+const opcaoData = elemento<HTMLInputElement>('#opcao-data');
++const painel = elemento('#painel');
 +const segmentos =
 +    Array.from(painel.querySelectorAll<HTMLButtonElement>('[data-atalhos]'));
++const chaves = {
++  hora: elemento<HTMLInputElement>('#opcao-hora'),
++  data: elemento<HTMLInputElement>('#opcao-data'),
++  continuar: elemento<HTMLInputElement>('#opcao-continuar'),
++  contagem: elemento<HTMLInputElement>('#opcao-contagem'),
++};
 +
-+function aplicar(opcoes: OpcoesDoInicio) {
-+  elemento('#hora').hidden = !opcoes.hora;
-+  elemento('#data').hidden = !opcoes.data;
-+  opcaoHora.checked = opcoes.hora;
-+  opcaoData.checked = opcoes.data;
++// --- Hora, data e a luz do dia ----------------------------------------------
++
++// Onde a luz do espaço está e com que força, por hora: nasce baixa à
++// esquerda, passa por cima no meio do dia, desce à direita e fica funda no
++// alto de noite. [hora, x (%), y (%), força (0 a 1)].
++type Ponto = [number, number, number, number];
++const CEU: Ponto[] = [
++  [0, 58, 22, .5],
++  [5, 14, 40, .5],
++  [7.5, 6, 54, .8],
++  [12.5, 34, 15, 1],
++  [17.5, 88, 46, .85],
++  [20.5, 82, 26, .62],
++  [24, 58, 22, .5],
++];
++
++function porALuz(agora: Date) {
++  const h = agora.getHours() + agora.getMinutes() / 60;
++  const i = Math.max(1, CEU.findIndex(ponto => ponto[0] > h));
++  const de = CEU[i - 1]!;
++  const ate = CEU[i]!;
++  // Devagar perto de cada ponto, sem mudar de rumo de repente.
++  const t = (1 - Math.cos(Math.PI * (h - de[0]) / (ate[0] - de[0]))) / 2;
++  const entre = (k: 1|2|3) => de[k] + (ate[k] - de[k]) * t;
++  raiz.style.setProperty('--luz-x', `${entre(1).toFixed(2)}%`);
++  raiz.style.setProperty('--luz-y', `${entre(2).toFixed(2)}%`);
++  raiz.style.setProperty('--luz-hora', entre(3).toFixed(3));
++}
++
++const FORMATO_DA_HORA =
++    new Intl.DateTimeFormat(idioma, {hour: '2-digit', minute: '2-digit'});
++
++function mostrarHora() {
++  const agora = new Date();
++  const partes = FORMATO_DA_HORA.formatToParts(agora).map(parte => {
++    // Os dois pontos ficam na linha de base; num número deste tamanho, têm de
++    // subir pro meio da altura dele.
++    const pedaco = document.createElement('span');
++    pedaco.className = parte.type;
++    pedaco.textContent = parte.value;
++    return pedaco;
++  });
++  hora.replaceChildren(...partes);
++  data.textContent = agora.toLocaleDateString(
++      idioma, {weekday: 'long', day: 'numeric', month: 'long'});
++  porALuz(agora);
++}
++
++// Acerta no começo de cada minuto (de novo a cada vez: um intervalo fixo
++// atrasava depois de o computador dormir).
++function marcarHora() {
++  mostrarHora();
++  setTimeout(marcarHora, 60 * 1000 - Date.now() % (60 * 1000) + 20);
++}
++
++// --- Entrada ----------------------------------------------------------------
++
++// A página aparece de uma vez, com tudo no lugar, e entra só nessa hora.
++function entrar() {
++  if (raiz.hasAttribute('pronta')) {
++    return;
++  }
++  raiz.toggleAttribute('pronta', true);
++  raiz.toggleAttribute('entrando', true);
++  setTimeout(() => raiz.toggleAttribute('entrando', false), 400);
++}
++
++// Os atalhos chegam um instante depois da página. O lugar deles fica
++// guardado, com a altura da última vez; senão a hora pulava pra cima.
++const ALTURA_DOS_ATALHOS = 'navegador-altura-dos-atalhos';
++
++async function guardarLugarDosAtalhos() {
++  atalhos.style.minHeight =
++      `${Number(localStorage.getItem(ALTURA_DOS_ATALHOS)) || 124}px`;
++  await atalhos.updateComplete;
++  const caixa = atalhos.shadowRoot?.querySelector<HTMLElement>('#container');
++  if (!caixa) {
++    atalhos.style.minHeight = '';
++    return;
++  }
++  new ResizeObserver(() => {
++    if (caixa.offsetHeight > 0) {
++      atalhos.style.minHeight = '';
++      localStorage.setItem(ALTURA_DOS_ATALHOS, String(atalhos.offsetHeight));
++    }
++  }).observe(caixa);
++  // O realce de cada atalho no raio dos nossos cartões (era 4).
++  const folha = new CSSStyleSheet();
++  folha.replaceSync('.tile, .tile a, #addShortcut { border-radius: 12px; }');
++  atalhos.shadowRoot!.adoptedStyleSheets.push(folha);
++}
++
++// --- Continuar e contagem ---------------------------------------------------
++
++function hostDe(url: string): string {
++  return URL.canParse(url) ? new URL(url).host.replace(/^www\./, '') : '';
++}
++
++let fechadasNaTela = '';
++
++function mostrarFechadas(fechadas: AbaFechada[]) {
++  continuar.hidden = fechadas.length === 0;
++  continuar.inert = false;
++  // Igual ao que está na tela: não refaz (perderia o foco do teclado).
++  const novas = JSON.stringify(fechadas);
++  if (novas === fechadasNaTela) {
++    return;
++  }
++  fechadasNaTela = novas;
++  continuar.replaceChildren(...fechadas.map(aba => {
++    const botaoDaAba = document.createElement('button');
++    const host = hostDe(aba.url);
++    botaoDaAba.title = host ? `${aba.titulo}\n${host}` : aba.titulo;
++    botaoDaAba.setAttribute('aria-label', `Reabrir ${aba.titulo}`);
++    const icone = document.createElement('img');
++    icone.alt = '';
++    icone.draggable = false;
++    icone.src = getFaviconUrl(
++        aba.url, {scaleFactor: `${window.devicePixelRatio || 1}x`});
++    const titulo = document.createElement('span');
++    titulo.textContent = aba.titulo;
++    botaoDaAba.append(icone, titulo);
++    botaoDaAba.addEventListener('click', () => {
++      // Uma vez só: a aba reaberta toma o lugar desta.
++      continuar.inert = true;
++      chrome.send('navegadorInicioReabrir', [aba.id]);
++    });
++    return botaoDaAba;
++  }));
++}
++
++function mostrarContagem(barrados: number) {
++  contagem.hidden = barrados <= 0;
++  contagem.textContent = barrados === 1 ?
++      '1 anúncio ou rastreador barrado' :
++      `${barrados.toLocaleString(idioma)} anúncios e rastreadores barrados`;
++}
++
++// --- O estado na página -----------------------------------------------------
++
++function aplicar(estado: Estado) {
++  hora.hidden = !estado.hora;
++  data.hidden = !estado.data;
++  mostrarFechadas(estado.continuar ? estado.fechadas : []);
++  mostrarContagem(estado.contagem ? estado.barrados : 0);
++  atalhos.hidden = estado.atalhos === 2;
++  atalhos.toggleAttribute(
++      'sozinhos', hora.hidden && data.hidden && continuar.hidden);
++
++  raiz.toggleAttribute('com-cor', !!estado.cor);
++  if (estado.cor) {
++    raiz.style.setProperty('--cor', estado.cor);
++  } else {
++    raiz.style.removeProperty('--cor');
++  }
++
++  chaves.hora.checked = estado.hora;
++  chaves.data.checked = estado.data;
++  chaves.continuar.checked = estado.continuar;
++  chaves.contagem.checked = estado.contagem;
 +  for (const segmento of segmentos) {
-+    const escolhido = Number(segmento.dataset['atalhos']) === opcoes.atalhos;
++    const escolhido = Number(segmento.dataset['atalhos']) === estado.atalhos;
 +    segmento.setAttribute('aria-checked', String(escolhido));
 +    segmento.tabIndex = escolhido ? 0 : -1;
 +  }
-+  elemento('#dica-meus').hidden = opcoes.atalhos !== 1;
-+  // Sem hora e sem data, os atalhos sobem pro meio.
-+  elemento('cr-most-visited').style.marginTop =
-+      opcoes.hora || opcoes.data ? '' : '0';
-+  // A luz do alto na cor do espaço da aba; sem espaço, a azul do CSS.
-+  if (opcoes.luz) {
-+    document.documentElement.style.setProperty(
-+        '--luz', `rgba(${opcoes.luz}, .08)`);
-+  } else {
-+    document.documentElement.style.removeProperty('--luz');
++  elemento('#dica-meus').hidden = estado.atalhos !== 1;
++
++  if (!estado.carregando) {
++    entrar();
 +  }
 +}
 +
-+aplicar({
-+  hora: loadTimeData.getBoolean('navegadorHora'),
-+  data: loadTimeData.getBoolean('navegadorData'),
-+  atalhos: loadTimeData.getInteger('navegadorAtalhos'),
-+});
++marcarHora();
++guardarLugarDosAtalhos();
++aplicar(loadTimeData.getValue('navegadorInicio'));
++// Se as abas fechadas demorarem, a página não espera por elas.
++setTimeout(entrar, 200);
 +addWebUiListener('navegador-inicio', aplicar);
 +chrome.send('navegadorInicioPronto');
++// Voltando pra esta aba: a hora certa já (o navegador atrasa os relógios das
++// abas escondidas) e o que mudou enquanto isso.
++document.addEventListener('visibilitychange', () => {
++  if (document.visibilityState === 'visible') {
++    mostrarHora();
++    chrome.send('navegadorInicioPronto');
++  }
++});
++
++// --- Personalizar -----------------------------------------------------------
 +
 +function abrirPainel(aberto: boolean) {
 +  painel.hidden = !aberto;
 +  botao.setAttribute('aria-expanded', String(aberto));
 +  if (aberto) {
-+    opcaoHora.focus();
++    chaves.hora.focus();
 +  }
 +}
 +
@@ -475,12 +877,11 @@ index 8cfc7a0c15..b936abdb6b 100644
 +  }
 +});
 +
-+opcaoHora.addEventListener('change', () => {
-+  chrome.send('navegadorInicioDefinir', ['hora', opcaoHora.checked]);
-+});
-+opcaoData.addEventListener('change', () => {
-+  chrome.send('navegadorInicioDefinir', ['data', opcaoData.checked]);
-+});
++for (const [nome, chave] of Object.entries(chaves)) {
++  chave.addEventListener('change', () => {
++    chrome.send('navegadorInicioDefinir', [nome, chave.checked]);
++  });
++}
 +for (const segmento of segmentos) {
 +  segmento.addEventListener('click', () => {
 +    chrome.send(
@@ -517,6 +918,19 @@ index 0d455f6f6c..e472180716 100644
    --color-searchbox-results-foreground: var(--color-omnibox-text);
    --color-searchbox-results-foreground-selected: var(--color-omnibox-results-text-selected);
    --color-searchbox-results-icon-focused-outline: var(--color-omnibox-results-focus-indicator);
+diff --git i/chrome/browser/resources/print_preview/print_preview_utils.ts w/chrome/browser/resources/print_preview/print_preview_utils.ts
+index 36b169a202..70333e5513 100644
+--- i/chrome/browser/resources/print_preview/print_preview_utils.ts
++++ w/chrome/browser/resources/print_preview/print_preview_utils.ts
+@@ -75,6 +75,8 @@ export function getSelectDropdownBackground(
+   const fillColor = getComputedStyle(el).getPropertyValue(
+       dark ? '--google-grey-500' : '--google-grey-600');
+   iconElement.style.fill = fillColor;
++  // navegador: os ícones do Lucide são de traço e usam a cor do texto.
++  iconElement.style.color = fillColor;
+   const serializedIcon = serializer.serializeToString(iconElement);
+   const uri = encodeURIComponent(serializedIcon);
+   const arrowDownPath = dark ? 'chrome://resources/images/dark/arrow_down.svg' :
 diff --git i/chrome/browser/search/search.cc w/chrome/browser/search/search.cc
 index 92f67ab422..eb947154ec 100644
 --- i/chrome/browser/search/search.cc
@@ -893,10 +1307,10 @@ index e1e219994a..399bb02cc7 100644
  
    OmniboxView(const OmniboxView&) = delete;
 diff --git i/chrome/browser/ui/tab_ui_helper.cc w/chrome/browser/ui/tab_ui_helper.cc
-index 4e41901444..d0d521c08a 100644
+index 4e41901444..e6b25da3f1 100644
 --- i/chrome/browser/ui/tab_ui_helper.cc
 +++ w/chrome/browser/ui/tab_ui_helper.cc
-@@ -4,6 +4,17 @@
+@@ -4,6 +4,19 @@
  
  #include "chrome/browser/ui/tab_ui_helper.h"
  
@@ -904,7 +1318,9 @@ index 4e41901444..d0d521c08a 100644
 +#include "chrome/grit/theme_resources.h"
 +#include "ui/base/resource/resource_bundle.h"
 +// navegador: nome dado à aba (GetTitle, Renomear).
++#include "base/location.h"
 +#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
 +#include "chrome/browser/profiles/profile.h"
 +#include "chrome/browser/sessions/session_service.h"
 +#include "chrome/browser/sessions/session_service_factory.h"
@@ -914,7 +1330,49 @@ index 4e41901444..d0d521c08a 100644
  #include <optional>
  #include <utility>
  
-@@ -147,6 +158,12 @@ base::CallbackListSubscription TabUIHelper::AddTabUIChangeCallback(
+@@ -118,6 +131,14 @@ TabUIHelper::TabUIHelper(tabs::TabInterface& tab_interface)
+   pin_tab_subscription_ = tab().RegisterPinnedStateChanged(base::BindRepeating(
+       &TabUIHelper::OnTabPinnedStatusChange, base::Unretained(this)));
+ 
++  // navegador: ver NuncaVista.
++  navegador_ativou_ = tab().RegisterDidActivate(
++      base::IgnoreArgs<tabs::TabInterface*>(base::BindRepeating(
++          &TabUIHelper::NavegadorAtivou, base::Unretained(this))));
++  if (tab().IsActivated()) {
++    NavegadorAtivou();
++  }
++
+   if (!base::FeatureList::IsEnabled(
+           tabs::kSessionRestoreShowThrobberOnVisible)) {
+     tab_did_activate_subscription_ = tab().RegisterDidActivate(
+@@ -131,6 +152,26 @@ TabUIHelper::TabUIHelper(tabs::TabInterface& tab_interface)
+ 
+ TabUIHelper::~TabUIHelper() = default;
+ 
++void TabUIHelper::NavegadorAtivou() {
++  if (!ja_vista_) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&TabUIHelper::NavegadorConfirmar,
++                                  navegador_weak_.GetWeakPtr()));
++  }
++}
++
++bool TabUIHelper::NuncaVista() const {
++  // A página nasce um instante antes da aba.
++  return !ja_vista_ &&
++         web_contents()->GetLastActiveTime() > nasceu_em_ - base::Seconds(2);
++}
++
++void TabUIHelper::NavegadorConfirmar() {
++  if (tab().IsActivated()) {
++    ja_vista_ = true;
++  }
++}
++
+ // static
+ const TabUIHelper* TabUIHelper::From(const tabs::TabInterface* tab) {
+   return Get(tab->GetUnownedUserDataHost());
+@@ -147,6 +188,12 @@ base::CallbackListSubscription TabUIHelper::AddTabUIChangeCallback(
  }
  
  std::u16string TabUIHelper::GetTitle() const {
@@ -927,7 +1385,7 @@ index 4e41901444..d0d521c08a 100644
    if (pending_navigation_state_.has_value()) {
      return pending_navigation_state_->title;
    }
-@@ -240,6 +257,14 @@ ui::ImageModel TabUIHelper::GetFavicon() {
+@@ -240,6 +287,14 @@ ui::ImageModel TabUIHelper::GetFavicon() {
    // the window's active state -- rather than the global color scheme, which can
    // disagree and render the globe low-contrast ("dim") on some Linux themes
    // (e.g. the built-in PDF viewer). crbug.com/544891511
@@ -942,7 +1400,7 @@ index 4e41901444..d0d521c08a 100644
    const favicon::FaviconDriver* const favicon_driver =
        favicon::ContentFaviconDriver::FromWebContents(web_contents());
    if (!favicon_driver || !favicon_driver->FaviconIsValid()) {
-@@ -308,6 +333,24 @@ GURL TabUIHelper::GetLastCommittedURL() {
+@@ -308,6 +363,24 @@ GURL TabUIHelper::GetLastCommittedURL() {
    return tab().GetContents()->GetLastCommittedURL();
  }
  
@@ -968,10 +1426,18 @@ index 4e41901444..d0d521c08a 100644
                                              const std::u16string& title) {
    pending_navigation_state_.emplace(title);
 diff --git i/chrome/browser/ui/tab_ui_helper.h w/chrome/browser/ui/tab_ui_helper.h
-index 85260e6965..1c3525ed0f 100644
+index 85260e6965..e7d28ca137 100644
 --- i/chrome/browser/ui/tab_ui_helper.h
 +++ w/chrome/browser/ui/tab_ui_helper.h
-@@ -60,6 +60,10 @@ class TabUIHelper : public tabs::ContentsObservingTabFeature {
+@@ -13,6 +13,7 @@
+ #include "base/byte_size.h"
+ #include "base/callback_list.h"
+ #include "base/functional/callback_forward.h"
++#include "base/memory/weak_ptr.h"  // navegador
+ #include "base/types/pass_key.h"
+ #include "chrome/browser/ui/tabs/contents_observing_tab_feature.h"
+ #include "components/tabs/public/tab_network_state.h"
+@@ -60,6 +61,10 @@ class TabUIHelper : public tabs::ContentsObservingTabFeature {
    // a customized title is used.
    std::u16string GetTitle() const;
  
@@ -982,6 +1448,43 @@ index 85260e6965..1c3525ed0f 100644
    bool ShouldRenderLoadingTitle();
  
    bool ShouldThemifyFavicon();
+@@ -126,6 +131,13 @@ class TabUIHelper : public tabs::ContentsObservingTabFeature {
+     return was_active_at_least_once_;
+   }
+ 
++  // navegador: ninguém viu esta aba desde que ela nasceu (o Ctrl+Tab põe as
++  // nunca vistas no fim: a hora de uso delas é a de nascer). A que voltou da
++  // sessão ou da lista de fechadas traz a hora de antes. Não é o
++  // `was_active_at_least_once_`: a primeira aba que entra numa janela vazia
++  // fica ativa por um instante, sem ninguém ver.
++  bool NuncaVista() const;
++
+   tabs::TabNetworkState GetTabNetworkState();
+ 
+  private:
+@@ -148,6 +160,13 @@ class TabUIHelper : public tabs::ContentsObservingTabFeature {
+   void OnTabPinnedStatusChange(tabs::TabInterface* tab_interface,
+                                bool new_pinned_state);
+ 
++  // navegador: ver NuncaVista.
++  void NavegadorAtivou();
++  void NavegadorConfirmar();
++  bool ja_vista_ = false;
++  const base::Time nasceu_em_ = base::Time::Now();
++  base::CallbackListSubscription navegador_ativou_;
++
+   bool was_active_at_least_once_ = false;
+   bool created_by_session_restore_ = false;
+   bool needs_attention_ = false;
+@@ -166,6 +185,8 @@ class TabUIHelper : public tabs::ContentsObservingTabFeature {
+   base::RepeatingClosureList tab_ui_change_callbacks_;
+ 
+   ui::ScopedUnownedUserData<TabUIHelper> scoped_unowned_user_data_;
++
++  base::WeakPtrFactory<TabUIHelper> navegador_weak_{this};  // navegador
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_TAB_UI_HELPER_H_
 diff --git i/chrome/browser/ui/tabs/vertical_tab_strip_state.h w/chrome/browser/ui/tabs/vertical_tab_strip_state.h
 index 1cc98a4df8..eac2cb5a78 100644
 --- i/chrome/browser/ui/tabs/vertical_tab_strip_state.h
@@ -1012,6 +1515,130 @@ index 1cc98a4df8..eac2cb5a78 100644
  // TODO(crbug.com/465833741): Determine snapping behavior.
  inline constexpr int kVerticalTabStripCollapseSnapWidth =
      (kVerticalTabStripUncollapsedMinWidth + kVerticalTabStripCollapsedWidth) /
+diff --git i/chrome/browser/ui/toasts/toast_view.cc w/chrome/browser/ui/toasts/toast_view.cc
+index 4971285a2d..ef7eebf4b5 100644
+--- i/chrome/browser/ui/toasts/toast_view.cc
++++ w/chrome/browser/ui/toasts/toast_view.cc
+@@ -46,10 +46,23 @@
+ #include "ui/views/window/dialog_delegate.h"
+ 
+ namespace {
+-constexpr int kAnimationEntryDuration = 300;
+-constexpr int kAnimationExitDuration = 150;
+-constexpr int kAnimationHeightOffset = 50;
+-constexpr float kAnimationHeightScale = 0.5;
++// navegador: entra curto, com 8 px de deslocamento e sem esticar na vertical
++// (escala 1). Eram 300 e 150 ms, 50 px e escala 0,5.
++constexpr int kAnimationEntryDuration = 160;
++constexpr int kAnimationExitDuration = 120;
++constexpr int kAnimationHeightOffset = 8;
++constexpr float kAnimationHeightScale = 1.0f;
++// navegador: raio de cartão no aviso e de controle no botão, e a distância até
++// o topo da página.
++constexpr int kRaioDoAviso = 12;
++constexpr float kRaioDoBotao = 8.0f;
++constexpr int kFolgaDoTopo = 12;
++
++// navegador: sem animação também com o movimento reduzido.
++bool PodeAnimar() {
++  return gfx::Animation::ShouldRenderRichAnimation() &&
++         !gfx::Animation::PrefersReducedMotion();
++}
+ 
+ gfx::Transform GetScaleTransformation(gfx::Rect bounds) {
+   gfx::Transform transform;
+@@ -122,8 +135,7 @@ ToastView::ToastView(
+   SetBackgroundColor(ui::kColorToastBackgroundProminent);
+   SetShowCloseButton(false);
+   DialogDelegate::SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
+-  set_corner_radius(ChromeLayoutProvider::Get()->GetDistanceMetric(
+-      DISTANCE_TOAST_BUBBLE_HEIGHT));
++  set_corner_radius(kRaioDoAviso);
+   SetProperty(views::kElementIdentifierKey, kToastElementId);
+   set_close_on_deactivate(false);
+   SetProperty(views::kElementIdentifierKey, kToastViewId);
+@@ -145,8 +157,7 @@ ToastView::ToastView(
+   SetBackgroundColor(ui::kColorToastBackgroundProminent);
+   SetShowCloseButton(false);
+   DialogDelegate::SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
+-  set_corner_radius(ChromeLayoutProvider::Get()->GetDistanceMetric(
+-      DISTANCE_TOAST_BUBBLE_HEIGHT));
++  set_corner_radius(kRaioDoAviso);
+   SetProperty(views::kElementIdentifierKey, kToastElementId);
+   set_close_on_deactivate(false);
+   SetProperty(views::kElementIdentifierKey, kToastViewId);
+@@ -255,8 +266,10 @@ void ToastView::Init() {
+                                 ToastCloseReason::kActionButton)),
+         action_button_text_));
+     action_button_->SetEnabledTextColors(ui::kColorToastButton);
+-    action_button_->SetBgColorOverride(ui::kColorToastBackgroundProminent);
+-    action_button_->SetStrokeColorOverride(ui::kColorToastButton);
++    // navegador: fundo branco translúcido (o aviso é escuro nos dois temas) no
++    // lugar do contorno; o estilo kProminent já não tem um.
++    action_button_->SetBgColorOverride(ui::kColorSysStateHoverOnProminent);
++    action_button_->SetCornerRadius(kRaioDoBotao);
+     action_button_->SetPreferredSize(gfx::Size(
+         action_button_->GetPreferredSize().width(),
+         lp->GetDistanceMetric(DISTANCE_TOAST_BUBBLE_HEIGHT_ACTION_BUTTON)));
+@@ -384,7 +397,7 @@ void ToastView::AnimationProgressed(const gfx::Animation* animation) {
+ }
+ 
+ void ToastView::AnimateIn() {
+-  if (!gfx::Animation::ShouldRenderRichAnimation()) {
++  if (!PodeAnimar()) {
+     return;
+   }
+ 
+@@ -409,10 +422,10 @@ void ToastView::AnimateIn() {
+       .SetTransform(bubble_frame_view, gfx::Transform(),
+                     height_animation_tween_)
+       .At(base::TimeDelta())
+-      .SetDuration(base::Milliseconds(50))
++      .SetDuration(base::Milliseconds(40))
+       .SetOpacity(bubble_frame_view, 1)
+       .Then()
+-      .SetDuration(base::Milliseconds(150))
++      .SetDuration(base::Milliseconds(kAnimationEntryDuration - 40))
+       .SetOpacity(GetDialogClientView(), 1);
+ }
+ 
+@@ -478,17 +491,17 @@ gfx::Rect ToastView::GetBubbleBounds() {
+                  anchor_widget_bounds.x() + minimum_margin,
+                  anchor_widget_bounds.right() - minimum_margin - width);
+ 
+-  // Take bubble out of its original bounds to cross "line of death", unless in
+-  // fullscreen mode where the top container isn't rendered.
+-  const int y = anchor_bounds.bottom() - (render_toast_over_web_contents_
+-                                              ? views::BubbleBorder::kShadowBlur
+-                                              : (preferred_size.height() / 2));
++  // navegador: inteiro dentro da página, um pouco abaixo da barra, com ou sem
++  // tela cheia. No Chromium ele cavalga a borda entre as duas. O retângulo leva
++  // a sombra: desconta a de cima.
++  const int y = anchor_bounds.bottom() + kFolgaDoTopo -
++                GetBubbleFrameView()->GetInsets().top();
+   return gfx::Rect(x, y, width, preferred_size.height());
+ }
+ 
+ void ToastView::AnimateOut(base::OnceClosure callback,
+                            bool show_height_animation) {
+-  if (!gfx::Animation::ShouldRenderRichAnimation()) {
++  if (!PodeAnimar()) {
+     std::move(callback).Run();
+     return;
+   }
+@@ -517,10 +530,10 @@ void ToastView::AnimateOut(base::OnceClosure callback,
+   views::AnimationBuilder()
+       .OnEnded(std::move(callback))
+       .Once()
+-      .SetDuration(base::Milliseconds(100))
++      .SetDuration(base::Milliseconds(kAnimationExitDuration - 40))
+       .SetOpacity(GetDialogClientView(), 0)
+       .Then()
+-      .SetDuration(base::Milliseconds(50))
++      .SetDuration(base::Milliseconds(40))
+       .SetOpacity(bubble_frame_view, 0);
+ }
+ 
 diff --git i/chrome/browser/ui/ui_features.cc w/chrome/browser/ui/ui_features.cc
 index 3956b9f466..0c3d36172f 100644
 --- i/chrome/browser/ui/ui_features.cc
@@ -1062,6 +1689,59 @@ index 97995fe36d..5b95389710 100644
    if (anchor == Anchor::kLocationBar) {
      LocationBar* location_bar =
          browser_view ? browser_view->GetLocationBar() : nullptr;
+diff --git i/chrome/browser/ui/views/chrome_layout_provider.cc w/chrome/browser/ui/views/chrome_layout_provider.cc
+index a87175f6a1..4fe671d7a2 100644
+--- i/chrome/browser/ui/views/chrome_layout_provider.cc
++++ w/chrome/browser/ui/views/chrome_layout_provider.cc
+@@ -207,24 +207,26 @@ int ChromeLayoutProvider::GetDistanceMetric(int metric) const {
+     case DISTANCE_TOAST_BUBBLE_BETWEEN_LABEL_ACTION_BUTTON_SPACING:
+     case DISTANCE_TOAST_BUBBLE_BETWEEN_LABEL_MENU_BUTTON_SPACING:
+       return 16;
++    // navegador: avisos mais finos (eram 48, botão 36, texto 24, ícone 20). A
++    // margem da direita é a mesma que sobra em cima e embaixo do botão.
+     case DISTANCE_TOAST_BUBBLE_HEIGHT:
+-      return 48;
++      return 38;
+     case DISTANCE_TOAST_BUBBLE_HEIGHT_ACTION_BUTTON:
+-      return 36;
++      return 28;
+     case DISTANCE_TOAST_BUBBLE_HEIGHT_CONTENT:
+-      return 24;
++      return 20;
+     case DISTANCE_TOAST_BUBBLE_ICON_SIZE:
+     case DISTANCE_TOAST_BUBBLE_MENU_ICON_SIZE:
+-      return 20;
++      return 16;
+     case DISTANCE_TOAST_BUBBLE_LEADING_ICON_SIDE_MARGINS:
+       return 2;
+     case DISTANCE_TOAST_BUBBLE_MARGIN_LEFT:
+       return 12;
+     case DISTANCE_TOAST_BUBBLE_MARGIN_RIGHT_ACTION_BUTTON:
+-      return 6;
++      return 5;
+     case DISTANCE_TOAST_BUBBLE_MARGIN_RIGHT_CLOSE_BUTTON:
+     case DISTANCE_TOAST_BUBBLE_MARGIN_RIGHT_MENU_BUTTON:
+-      return 10;
++      return 7;
+     case DISTANCE_TOAST_BUBBLE_MARGIN_RIGHT_LABEL:
+       return 16;
+     case DISTANCE_RECENT_ACTIVITY_AVATAR_SIZE:
+@@ -366,13 +368,14 @@ int ChromeLayoutProvider::GetCornerRadiusMetric(views::ShapeContextToken token,
+     case kActionAppMenuContainerCornerRadius:
+     case kActionAppMenuBlockEntryCornerRadius:
+     case kExtensionsMenuButtonRadius:
+-    case kFindBarViewRadius:
+     case kOmniboxExpandedRadius:
+       return GetCornerRadiusMetric(GetShapeSysToken(token));
+     case kRecentActivityFaviconContainerRadius:
+       return 9;
+     case kActionAppMenuDividerAdjacentCornerRadius:
+       return 2;
++    case kFindBarViewRadius:
++      return 10;  // navegador: entre o controle (8) e o cartão (12).
+   }
+   NOTREACHED();
+ }
 diff --git i/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc w/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
 index 6c94225d97..81c4f4860a 100644
 --- i/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
@@ -1076,6 +1756,61 @@ index 6c94225d97..81c4f4860a 100644
  }
  
  void ExtensionsToolbarButton::UpdateCachedTooltipText(
+diff --git i/chrome/browser/ui/views/find_bar_view.cc w/chrome/browser/ui/views/find_bar_view.cc
+index 4f006792e1..573f3a3044 100644
+--- i/chrome/browser/ui/views/find_bar_view.cc
++++ w/chrome/browser/ui/views/find_bar_view.cc
+@@ -67,14 +67,20 @@
+ #include "ui/views/widget/widget.h"
+ 
+ namespace {
++// navegador: caixa mais estreita (era 417, pelos 30 caracteres do campo) e
++// setas e "x" de 16 no lugar dos 20 padrão.
++constexpr int kLargura = 340;
++constexpr int kIcone = 16;
++
+ void SetCommonButtonAttributes(views::ImageButton* button,
+                                const gfx::VectorIcon& icon) {
+   views::ConfigureVectorImageButton(button);
+   views::InstallCircleHighlightPathGenerator(button);
+   views::SetImageFromVectorIconWithColor(
+-      button, icon, {kColorFindBarButtonIcon, kColorFindBarButtonIconDisabled});
+-  const ui::ImageModel hovered_image =
+-      ui::ImageModel::FromVectorIcon(icon, kColorFindBarButtonIconHovered);
++      button, icon, {kColorFindBarButtonIcon, kColorFindBarButtonIconDisabled},
++      kIcone);
++  const ui::ImageModel hovered_image = ui::ImageModel::FromVectorIcon(
++      icon, kColorFindBarButtonIconHovered, kIcone);
+   button->SetImageModel(views::Button::STATE_HOVERED, hovered_image);
+   button->SetImageModel(views::Button::STATE_PRESSED, hovered_image);
+ }
+@@ -376,10 +382,10 @@ FindBarView::FindBarView(FindBarHost* host) {
+   SetCommonButtonAttributes(match_case_button_, kMatchCaseIcon);
+   views::SetToggledImageFromVectorIconWithColor(
+       match_case_button_, kMatchCaseIcon,
+-      {ui::kColorSysOnTonalContainer, kColorFindBarButtonIconDisabled});
++      {ui::kColorSysOnTonalContainer, kColorFindBarButtonIconDisabled}, kIcone);
+   const ui::ImageModel toggled_hovered_image =
+       ui::ImageModel::FromVectorIcon(kMatchCaseIcon,
+-                                     ui::kColorSysOnTonalContainer);
++                                     ui::kColorSysOnTonalContainer, kIcone);
+   match_case_button_->SetToggledImageModel(views::Button::STATE_HOVERED,
+                                            toggled_hovered_image);
+   match_case_button_->SetToggledImageModel(views::Button::STATE_PRESSED,
+@@ -531,10 +537,9 @@ FindBarView::GetFindBarMatchCountLabelViewAccessibilityForTesting() {
+ gfx::Size FindBarView::CalculatePreferredSize(
+     const views::SizeBounds& available_size) const {
+   gfx::Size size = views::View::CalculatePreferredSize(available_size);
+-  // Ignore the preferred size for the match count label, and just let it take
+-  // up part of the space for the input textfield. This prevents the overall
+-  // width from changing every time the match count text changes.
+-  size.set_width(size.width() - match_count_text_->GetPreferredSize().width());
++  // navegador: largura fixa (as margens são da sombra). O contador de
++  // resultados toma lugar do campo, e a caixa não muda de tamanho com ele.
++  size.set_width(kLargura + GetInsets().width());
+   return size;
+ }
+ 
 diff --git i/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.cc w/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.cc
 index 59ecaf66bb..1b6bf05734 100644
 --- i/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.cc
@@ -1274,6 +2009,50 @@ index 184614e93d..8590627756 100644
    // Draws the ContentsWebView background.
    SetPaintToLayer(ui::LAYER_SOLID_COLOR);
    SetProperty(views::kElementIdentifierKey, kContentsWebViewElementId);
+diff --git i/chrome/browser/ui/views/frame/layout/browser_view_layout_impl.cc w/chrome/browser/ui/views/frame/layout/browser_view_layout_impl.cc
+index 144e42bf90..58f0613d46 100644
+--- i/chrome/browser/ui/views/frame/layout/browser_view_layout_impl.cc
++++ w/chrome/browser/ui/views/frame/layout/browser_view_layout_impl.cc
+@@ -4,14 +4,18 @@
+ 
+ #include "chrome/browser/ui/views/frame/layout/browser_view_layout_impl.h"
+ 
++#include <algorithm>  // navegador
++
+ #include "base/check.h"
+ #include "base/functional/bind.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/ui/immersive/immersive_mode_controller.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_bar_view.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"  // navegador
+ #include "chrome/browser/ui/views/frame/custom_corners_background.h"
+ #include "chrome/browser/ui/views/frame/layout/browser_view_layout_delegate.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_view.h"
++#include "navegador/browser/ui/barra.h"  // navegador
+ #include "ui/base/ui_base_features.h"
+ #include "ui/views/view.h"
+ #include "ui/views/view_class_properties.h"
+@@ -369,7 +373,19 @@ int BrowserViewLayoutImpl::GetDialogTop(const ProposedLayout& layout) const {
+   const auto* const browser_view = views().browser_view.get();
+   if (const auto toolbar_rect =
+           layout.GetBoundsFor(views().toolbar, browser_view)) {
+-    return toolbar_rect->bottom() - kConstrainedWindowOverlap;
++    // navegador: com a barra escondida (navegador/browser/ui/barra), o mesmo
++    // lugar de quando ela está à vista. Sem isso, ligar a opção fazia o
++    // diálogo das Configurações pular, com o ponteiro em cima de outra linha.
++    const auto topo =
++        layout.GetBoundsFor(views().top_container, browser_view);
++    // Escondida, ela entra no layout com altura zero: vale a que teria.
++    const auto* const janela = views::AsViewClass<BrowserView>(browser_view);
++    const int altura = janela && navegador::barra::Escondida(janela)
++                           ? views().toolbar->GetPreferredSize().height()
++                           : toolbar_rect->height();
++    const int com_a_barra = topo ? topo->y() + altura : 0;
++    return std::max(toolbar_rect->bottom(), com_a_barra) -
++           kConstrainedWindowOverlap;
+   }
+   return kConstrainedWindowOverlap;
+ }
 diff --git i/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc w/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 index 87b2cca2a3..b970117879 100644
 --- i/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
@@ -2540,7 +3319,7 @@ index 6abb5907ca..7d1279e459 100644
    // popup/bubble focus handoffs) before collapsing expand-on-hover.
    base::OneShotTimer paint_as_active_timer_;
 diff --git i/chrome/browser/ui/views/location_bar/location_bar_view.cc w/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index a6921243f5..921e92494d 100644
+index a6921243f5..b2ce7480ec 100644
 --- i/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ w/chrome/browser/ui/views/location_bar/location_bar_view.cc
 @@ -83,6 +83,7 @@
@@ -2577,7 +3356,18 @@ index a6921243f5..921e92494d 100644
  // Capsule dimensions and padding for the elevated page action toolbar.
  constexpr int kPageActionCapsuleEdgePadding = 2;
  constexpr int kPageActionCapsuleVerticalPadding = 2;
-@@ -308,6 +314,10 @@ LocationBarView::~LocationBarView() {
+@@ -272,6 +278,10 @@ LocationBarView::LocationBarView(BrowserWindowInterface* browser,
+                  !full_popup_completed_first_paint;
+         }));
+     views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
++    // navegador: fino e no tom do texto da barra (cores.cc). O azul de 2 px do
++    // Chromium era o traço mais forte da janela e brigava com a cor do site.
++    views::FocusRing::Get(this)->SetColorId(kColorLocationBarBorder);
++    views::FocusRing::Get(this)->SetHaloThickness(1.5f);
+     views::InstallPillHighlightPathGenerator(this);
+ 
+ #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+@@ -308,6 +318,10 @@ LocationBarView::~LocationBarView() {
  }
  
  void LocationBarView::Init() {
@@ -2588,7 +3378,7 @@ index a6921243f5..921e92494d 100644
    TRACE_EVENT0("omnibox", "LocationBarView::Init");
    static bool has_logged_startup_to_init = false;
    if (!has_logged_startup_to_init) {
-@@ -348,6 +358,8 @@ void LocationBarView::Init() {
+@@ -348,6 +362,8 @@ void LocationBarView::Init() {
  
    auto location_icon_view =
        std::make_unique<LocationIconView>(omnibox_chip_font_list, this, this);
@@ -2597,7 +3387,7 @@ index a6921243f5..921e92494d 100644
    location_icon_view->set_drag_controller(this);
    location_icon_view_ = AddChildView(std::move(location_icon_view));
  
-@@ -517,6 +529,11 @@ void LocationBarView::Init() {
+@@ -517,6 +533,11 @@ void LocationBarView::Init() {
    std::vector<actions::ActionItem*> page_action_items = {};
    if (browser_) {
      page_action_items = page_actions::GetActivePageActionItems(*browser_);
@@ -2609,7 +3399,7 @@ index a6921243f5..921e92494d 100644
    }
  
    static constexpr int kBetweenIconSpacing = 8;
-@@ -842,21 +859,17 @@ void LocationBarView::Layout(PassKey) {
+@@ -842,21 +863,17 @@ void LocationBarView::Layout(PassKey) {
    int text_left = GetLayoutConstant(
        LayoutConstant::kLocationBarLeadingDecorationInnerPadding);
  
@@ -2638,7 +3428,7 @@ index a6921243f5..921e92494d 100644
      text_left += GetLayoutConstant(LayoutConstant::kLocationBarInputTextIndent);
    } else if (ShouldShowKeywordBubble()) {
      // Otherwise, if in keyword mode, adjust indentation to align the icon and
-@@ -897,6 +910,7 @@ void LocationBarView::Layout(PassKey) {
+@@ -897,6 +914,7 @@ void LocationBarView::Layout(PassKey) {
                                        permission_dashboard_view_);
    }
  
@@ -2646,7 +3436,7 @@ index a6921243f5..921e92494d 100644
    if (ShouldShowKeywordBubble()) {
      location_icon_view_->SetVisible(false);
      leading_decorations.AddDecoration(
-@@ -906,14 +920,22 @@ void LocationBarView::Layout(PassKey) {
+@@ -906,14 +924,22 @@ void LocationBarView::Layout(PassKey) {
    } else if (location_icon_view_->GetShowText() &&
               !ShouldChipOverrideLocationIcon()) {
      location_icon_view_->SetVisible(true);
@@ -2672,7 +3462,7 @@ index a6921243f5..921e92494d 100644
    } else {
      location_icon_view_->SetVisible(false);
    }
-@@ -926,7 +948,10 @@ void LocationBarView::Layout(PassKey) {
+@@ -926,7 +952,10 @@ void LocationBarView::Layout(PassKey) {
            /*max_fraction=*/0, intra_item_padding, edge_padding, view);
      }
    };
@@ -2684,7 +3474,7 @@ index a6921243f5..921e92494d 100644
    if (features::IsPageActionsElevatedToolbarEnabled()) {
      if (page_action_container_ && page_action_container_->GetVisible()) {
        const bool is_capsule_active = page_action_container_->IsCapsuleActive();
-@@ -1553,8 +1578,16 @@ void LocationBarView::RefreshBackground() {
+@@ -1553,8 +1582,16 @@ void LocationBarView::RefreshBackground() {
      border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
    }
  
@@ -2701,7 +3491,7 @@ index a6921243f5..921e92494d 100644
    } else {
      SetBackground(CreateRoundRectBackground(
          background_color_, border_color, size(),
-@@ -1570,6 +1603,42 @@ void LocationBarView::RefreshBackground() {
+@@ -1570,6 +1607,42 @@ void LocationBarView::RefreshBackground() {
    // as the omnibox.
    permission_dashboard_view_->SetDividerBackgroundColor(background_color_);
  
@@ -2744,7 +3534,7 @@ index a6921243f5..921e92494d 100644
    SchedulePaint();
  }
  
-@@ -1690,6 +1759,9 @@ void LocationBarView::OnPageInfoBubbleClosed(
+@@ -1690,6 +1763,9 @@ void LocationBarView::OnPageInfoBubbleClosed(
      views::Widget::ClosedReason closed_reason,
      bool reload_prompt) {
    location_icon_view_->MaybeAnimateIcon(false);
@@ -2754,7 +3544,7 @@ index a6921243f5..921e92494d 100644
  
    // If we're closing the bubble because the user pressed ESC or because the
    // user clicked Close (rather than the user clicking directly on something
-@@ -1708,6 +1780,13 @@ void LocationBarView::OnPageInfoBubbleClosed(
+@@ -1708,6 +1784,13 @@ void LocationBarView::OnPageInfoBubbleClosed(
  }
  
  void LocationBarView::FocusSearch() {
@@ -2768,7 +3558,7 @@ index a6921243f5..921e92494d 100644
    // This is called by keyboard accelerator, so it's user-initiated.
    FocusLocation(/*is_user_initiated=*/true, /*clear_focus_if_failed=*/false);
    if (IsFullWebUiOmniboxReady()) {
-@@ -2351,6 +2430,13 @@ bool LocationBarView::IsFullWebUiOmniboxReady() const {
+@@ -2351,6 +2434,13 @@ bool LocationBarView::IsFullWebUiOmniboxReady() const {
  }
  
  void LocationBarView::OnOmniboxHovered(bool is_hovering) {
@@ -2782,7 +3572,7 @@ index a6921243f5..921e92494d 100644
    if (is_hovering) {
      // Only show the hover animation when omnibox is in unfocused steady state.
      if (!omnibox_view_->HasFocus()) {
-@@ -2541,8 +2627,15 @@ bool LocationBarView::ShowPageInfoDialog() {
+@@ -2541,8 +2631,15 @@ bool LocationBarView::ShowPageInfoDialog() {
  
    DCHECK(GetWidget());
  
@@ -2799,7 +3589,7 @@ index a6921243f5..921e92494d 100644
                                             GetWidget()->GetNativeWindow(),
                                             contents, entry->GetVirtualURL())
            .AddInitializedCallback(
-@@ -2555,8 +2648,11 @@ bool LocationBarView::ShowPageInfoDialog() {
+@@ -2555,8 +2652,11 @@ bool LocationBarView::ShowPageInfoDialog() {
            .Build();
    views::BubbleDialogDelegateView* const bubble =
        PageInfoBubbleView::CreatePageInfoBubble(std::move(specification));
@@ -3117,18 +3907,214 @@ index 959e8b76e7..08cdcc3afd 100644
      if (should_show) {
        num_children++;
      }
+diff --git i/chrome/browser/ui/views/tabs/hovercard/fade_footer_view.cc w/chrome/browser/ui/views/tabs/hovercard/fade_footer_view.cc
+index 1b9a7059c0..71687f7d0a 100644
+--- i/chrome/browser/ui/views/tabs/hovercard/fade_footer_view.cc
++++ w/chrome/browser/ui/views/tabs/hovercard/fade_footer_view.cc
+@@ -30,9 +30,11 @@ namespace {
+ // Spacing to separate the icon from its corresponding label.
+ constexpr int kIconLabelSpacing = 8;
+ // Margins used to surround the entire footer contents.
+-constexpr auto kFooterMargins = gfx::Insets::VH(12, 12);
++// navegador: o rodapé tem o fundo do cartão (kColorBubbleFooterBackground em
++// cores.cc) e é a continuação do texto, não uma faixa: sem margem em cima.
++constexpr auto kFooterMargins = gfx::Insets::TLBR(0, 12, 10, 12);
+ // Spacing used to separate two footer rows.
+-constexpr int kFooterRowSpacing = 8;
++constexpr int kFooterRowSpacing = 4;
+ 
+ ui::ColorId GetTabAlertColor(tabs::TabAlert alert_state) {
+   // Hover card background color isn't affected by third party themes so icons
+diff --git i/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc w/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
+index e582c70239..3f7f12878d 100644
+--- i/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
++++ w/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
+@@ -42,6 +42,7 @@
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/background.h"
+ #include "ui/views/border.h"
++#include "ui/views/bubble/bubble_border.h"
+ #include "ui/views/bubble/bubble_frame_view.h"
+ #include "ui/views/controls/image_view.h"
+ #include "ui/views/layout/fill_layout.h"
+@@ -57,7 +58,14 @@ constexpr int kHoverCardTitleMaxLines = 2;
+ // Spacing used to separate the title and domain labels.
+ constexpr int kTitleDomainSpacing = 4;
+ // Margins space surrounding the text (title and domain) in the hover card.
+-constexpr auto kTextMargins = gfx::Insets::VH(12, 12);
++constexpr auto kTextMargins = gfx::Insets::VH(10, 12);
++
++// navegador: a miniatura em cima, com margem em volta e cantos próprios.
++constexpr int kMargemDaMiniatura = 6;
++constexpr float kCantoDaMiniatura = 8.0f;
++// navegador: entre a aba da lateral e o cartão: os 8 que a aba já tem até a
++// borda da lateral e 8 de folga. Encostados, os dois pareciam uma peça só.
++constexpr int kFolgaDaAba = 16;
+ 
+ // Border spacing for the tab group header hovercard.
+ constexpr auto kGroupHovercardBorderMargins = gfx::Insets::VH(6, 12);
+@@ -93,6 +101,24 @@ gfx::Size GetPreviewImageSize(gfx::Size preview_size,
+   }
+   return preview_size;
+ }
++
++// navegador: afasta o cartão da aba quando ele abre do lado dela (lateral).
++// Na borda, e não no GetAnchorRect do cartão: a animação de uma aba pra outra
++// (BubbleSlideAnimator) usa a âncora direto, e as duas contas passam por aqui.
++class BordaComFolga : public views::BubbleBorder {
++ public:
++  using views::BubbleBorder::BubbleBorder;
++
++  // views::BubbleBorder:
++  gfx::Rect GetBounds(const gfx::Rect& anchor_rect,
++                      const gfx::Size& contents_size) const override {
++    gfx::Rect ancora = anchor_rect;
++    if (has_arrow(arrow()) && !is_arrow_on_horizontal(arrow())) {
++      ancora.Inset(gfx::Insets::VH(0, -kFolgaDaAba));
++    }
++    return views::BubbleBorder::GetBounds(ancora, contents_size);
++  }
++};
+ }  // namespace
+ 
+ // TabHoverCardBubbleView::ThumbnailView:
+@@ -118,9 +144,27 @@ class TabHoverCardBubbleView::ThumbnailView
+     // appropriate amount of space in the layout.
+     target_tab_image_ = AddChildView(CreateImageView());
+     image_fading_out_ = AddChildView(CreateImageView());
+-    image_fading_out_->SetPaintToLayer();
++    // navegador: camada nas duas, pra arredondar as duas (SetRoundedCorners).
++    for (views::ImageView* imagem :
++         {target_tab_image_.get(), image_fading_out_.get()}) {
++      imagem->SetPaintToLayer();
++      imagem->layer()->SetFillsBoundsOpaquely(false);
++      imagem->layer()->SetIsFastRoundedCorner(true);
++    }
+     image_fading_out_->layer()->SetOpacity(0.0f);
+ 
++    // navegador: um fio por cima, pra uma página branca não se misturar com o
++    // cartão branco do tema claro.
++    auto* fio = AddChildView(std::make_unique<views::View>());
++    fio->SetBorder(views::CreateRoundedRectBorder(1, kCantoDaMiniatura,
++                                                  kColorTabDividerFrameActive));
++    fio->SetPaintToLayer();
++    fio->layer()->SetFillsBoundsOpaquely(false);
++
++    // navegador: a margem em volta. Dentro da miniatura, some junto com ela
++    // (aba ativa, prévias desligadas) e o texto não fica com um vão em cima.
++    SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(
++        kMargemDaMiniatura, kMargemDaMiniatura, 0, kMargemDaMiniatura)));
+     SetLayoutManager(std::make_unique<views::FillLayout>());
+   }
+ 
+@@ -132,9 +176,10 @@ class TabHoverCardBubbleView::ThumbnailView
+   // where layers must be explicitly clipped (because they are not clipped by
+   // the widget).
+   void SetRoundedCorners(bool round_corners, float radius) {
+-    const gfx::RoundedCornersF corners =
+-        round_corners ? gfx::RoundedCornersF(0, 0, radius, radius)
+-                      : gfx::RoundedCornersF(0, 0, 0, 0);
++    // navegador: solta dentro do cartão, a miniatura tem os quatro cantos
++    // redondos sempre, com ou sem rodapé embaixo.
++    const gfx::RoundedCornersF corners(kCantoDaMiniatura);
++    target_tab_image_->layer()->SetRoundedCornerRadius(corners);
+     image_fading_out_->layer()->SetRoundedCornerRadius(corners);
+   }
+ 
+@@ -260,13 +305,13 @@ class TabHoverCardBubbleView::ThumbnailView
+ 
+   gfx::Size CalculatePreferredSize(
+       const views::SizeBounds& available_size) const override {
+-    return image_type_ == ImageType::kNone
+-               ? gfx::Size()
+-               : bubble_view_->tab_style_->GetPreviewImageSize();
++    return image_type_ == ImageType::kNone ? gfx::Size() : GetMaximumSize();
+   }
+ 
+   gfx::Size GetMaximumSize() const override {
+-    return bubble_view_->tab_style_->GetPreviewImageSize();
++    gfx::Size tamanho = bubble_view_->tab_style_->GetPreviewImageSize();
++    tamanho.Enlarge(GetInsets().width(), GetInsets().height());
++    return tamanho;
+   }
+ 
+   void AddedToWidget() override {
+@@ -389,8 +434,9 @@ class TabHoverCardBubbleView::TabCardView : public views::View {
+     domain_label_->SetEnabledColor(kColorTabHoverCardSecondaryText);
+ 
+     if (bubble_view_->bubble_params().show_image_preview) {
++      // navegador: em cima do texto.
+       thumbnail_view_ =
+-          AddChildView(std::make_unique<ThumbnailView>(bubble_view_));
++          AddChildViewAt(std::make_unique<ThumbnailView>(bubble_view_), 0);
+       thumbnail_view_->SetAnimationEnabled(
+           bubble_view_->bubble_params().use_animation);
+       thumbnail_view_->SetRoundedCorners(true, bubble_view_->corner_radius());
+@@ -803,6 +849,11 @@ void TabHoverCardBubbleView::AddedToWidget() {
+       views::BubbleFrameView::PreferredArrowAdjustment::kOffset);
+   GetBubbleFrameView()->set_hit_test_transparent(true);
+ 
++  // navegador: ver BordaComFolga.
++  auto borda = std::make_unique<BordaComFolga>(arrow(), GetShadow());
++  borda->set_background_color(background_color());
++  GetBubbleFrameView()->SetBubbleBorder(std::move(borda));
++
+   GetBubbleFrameView()->SetRoundedCorners(gfx::RoundedCornersF(corner_radius_));
+ 
+   // Start in the fully "faded-in" position so that whatever text we initially
+@@ -813,7 +864,8 @@ void TabHoverCardBubbleView::AddedToWidget() {
+ 
+ gfx::Size TabHoverCardBubbleView::CalculatePreferredSize(
+     const views::SizeBounds& available_size) const {
+-  const int width = tab_style_->GetPreviewImageSize().width();
++  const int width =
++      tab_style_->GetPreviewImageSize().width() + 2 * kMargemDaMiniatura;
+   const int height =
+       GetLayoutManager()->GetPreferredHeightForWidth(this, width);
+   const gfx::Size preferred_size(width, height);
+diff --git i/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h w/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
+index 4091112541..86eef06d82 100644
+--- i/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
++++ w/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
+@@ -128,8 +128,7 @@ class TabHoverCardBubbleView : public views::BubbleDialogDelegateView {
+   raw_ptr<GroupCardView> group_card_view_ = nullptr;
+   const raw_ptr<const TabStyle> tab_style_;
+   const InitParams bubble_params_;
+-  int corner_radius_ = ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+-      views::Emphasis::kHigh);
++  int corner_radius_ = 12;  // navegador: como os outros cartões.
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_HOVERCARD_TAB_HOVER_CARD_BUBBLE_VIEW_H_
+diff --git i/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc w/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
+index b62b65e8e7..1e0f6bbd03 100644
+--- i/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
++++ w/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
+@@ -73,6 +73,13 @@ base::TimeDelta GetPreviewImageCaptureDelay(
+ base::TimeDelta GetShowDelay(BrowserWindowInterface* browser,
+                              TabStripRegionView* tab_strip,
+                              HoverCardAnchorTarget* anchor_target) {
++  // navegador: com as abas na lateral, sempre a mesma espera. A conta daqui de
++  // baixo dava 1300 ms na largura padrão, e o cartão parecia não existir.
++  if (const auto* lateral = tabs::VerticalTabStripStateController::From(browser);
++      lateral && lateral->ShouldDisplayVerticalTabs()) {
++    return base::Milliseconds(350);
++  }
++
+   static const int max_width_additional_delay =
+       base::GetFieldTrialParamByFeatureAsInt(
+           features::kTabHoverCardImages,
 diff --git i/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc w/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
-index 7c2888d98d..cd561f7fc8 100644
+index 7c2888d98d..67cc4f4ac7 100644
 --- i/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
 +++ w/chrome/browser/ui/views/tabs/shared/tab_strip_combo_button.cc
-@@ -415,15 +415,13 @@ void TabStripComboButton::SetTabSearchBubbleHost(TabSearchBubbleHost* host) {
+@@ -415,15 +415,12 @@ void TabStripComboButton::SetTabSearchBubbleHost(TabSearchBubbleHost* host) {
    tab_search_bubble_host_observation_.Reset();
    if (host) {
      tab_search_bubble_host_observation_.Observe(host);
 -    const bool use_vertical_strip_icon = context_ == Context::kVerticalTabStrip;
 -
-+    // navegador: seta pra baixo também na lateral, como o "abas recentes" do
-+    // Dia (o Chromium põe uma lupa).
++    // navegador: a lupa abre a Paleta (tab_search_bubble_host.cc).
      GetEndButtonActionItem()->SetImage(ui::ImageModel::FromVectorIcon(
 -        use_vertical_strip_icon
 -            ? (features::IsRoundedIconsEnabled() ? kManageSearchIcon
@@ -3136,10 +4122,10 @@ index 7c2888d98d..cd561f7fc8 100644
 -            : (features::IsRoundedIconsEnabled()
 -                   ? vector_icons::kKeyboardArrowDownIcon
 -                   : vector_icons::kExpandMoreOldIcon)));
-+        features::IsRoundedIconsEnabled() ? vector_icons::kKeyboardArrowDownIcon
-+                                          : vector_icons::kExpandMoreOldIcon));
-+    // A seta parece ser do nome do espaço, ao lado: a dica diz o que é.
-+    GetEndButtonActionItem()->SetTooltipText(u"Pesquisar abas (Ctrl+Shift+A)");
++        features::IsRoundedIconsEnabled() ? kManageSearchIcon
++                                          : kTabSearchTabStripOldIcon));
++    GetEndButtonActionItem()->SetTooltipText(
++        u"Buscar abas, sites e comandos (Ctrl+Shift+A)");
    }
  }
  
@@ -3451,6 +4437,35 @@ index 3a2ad4dfa5..80c9e0a1ea 100644
  
  // Enables tracking the occlusion of HW secure encrypted video elements.
  // The HW secure check is OS agnostic, but this switch is currently only
+diff --git i/third_party/blink/renderer/core/layout/layout_theme.cc w/third_party/blink/renderer/core/layout/layout_theme.cc
+index eba830ed03..cd1ea7f056 100644
+--- i/third_party/blink/renderer/core/layout/layout_theme.cc
++++ w/third_party/blink/renderer/core/layout/layout_theme.cc
+@@ -893,9 +893,9 @@ Color LayoutTheme::PlatformTextSearchHighlightColor(
+     if (in_forced_colors) {
+       return GetTheme().SystemColor(CSSValueID::kHighlight, theme_info);
+     }
+-    return Color(255, 150, 50);  // Orange.
++    return Color(255, 196, 61);  // navegador: âmbar, sem o laranja puro.
+   }
+-  return Color(255, 255, 0);  // Yellow.
++  return Color(255, 232, 150);  // navegador: o mesmo âmbar, claro.
+ }
+ 
+ Color LayoutTheme::PlatformTextSearchColor(
+diff --git i/third_party/blink/renderer/core/scroll/scrollbar_theme.cc w/third_party/blink/renderer/core/scroll/scrollbar_theme.cc
+index f14cbc50d1..84d006bfc4 100644
+--- i/third_party/blink/renderer/core/scroll/scrollbar_theme.cc
++++ w/third_party/blink/renderer/core/scroll/scrollbar_theme.cc
+@@ -174,7 +174,7 @@ void ScrollbarTheme::PaintTickmarks(const PaintInfo& paint_info,
+ 
+     gfx::RectF tick_stroke(rect.x() + TickmarkBorderWidth(), y_pos + 1,
+                            rect.width() - 2 * TickmarkBorderWidth(), 1);
+-    context.FillRect(tick_stroke, Color(0xFF, 0xDD, 0x00, 0xFF),
++    context.FillRect(tick_stroke, Color(0xFF, 0xC4, 0x3D, 0xFF),
+                      AutoDarkMode::Disabled());
+   }
+ #endif
 diff --git i/ui/base/webui/web_ui_util.cc w/ui/base/webui/web_ui_util.cc
 index 421bf417f7..df14858623 100644
 --- i/ui/base/webui/web_ui_util.cc
@@ -3506,6 +4521,24 @@ index 43f6329347..26b2b0d105 100644
    bool success = false;
    sk_sp<SkTypeface> typeface =
        CreateSkTypeface(style & Font::ITALIC, weight, &family, &success);
+diff --git i/ui/native_theme/native_theme_fluent.cc w/ui/native_theme/native_theme_fluent.cc
+index b4ce2a9661..e89416eb2b 100644
+--- i/ui/native_theme/native_theme_fluent.cc
++++ w/ui/native_theme/native_theme_fluent.cc
+@@ -238,6 +238,13 @@ void NativeThemeFluent::PaintArrowButton(
+   bg_flags.setColor(bg_color);
+   paint_button(button_fill_rect, bg_flags);
+ 
++  // navegador: a barra de rolagem fina, que só alarga com o ponteiro em cima,
++  // sem as setinhas: só a pílula e o trilho, como as da interface.
++  if (use_overlay_scrollbar() && !forced_colors &&
++      contrast != PreferredContrast::kMore) {
++    return;
++  }
++
+   // Paint arrow.
+   const SkColor fg_color = GetScrollbarArrowForegroundColor(
+       bg_color, extra_params, state, dark_mode, contrast, color_provider);
 diff --git i/ui/views/controls/menu/menu_config.cc w/ui/views/controls/menu/menu_config.cc
 index a711c50328..67b4fecdde 100644
 --- i/ui/views/controls/menu/menu_config.cc
@@ -3540,6 +4573,145 @@ index a711c50328..67b4fecdde 100644
  }
  
  // static
+diff --git i/ui/views/controls/scrollbar/overlay_scroll_bar.cc w/ui/views/controls/scrollbar/overlay_scroll_bar.cc
+index 15eb7a1906..8d3464e667 100644
+--- i/ui/views/controls/scrollbar/overlay_scroll_bar.cc
++++ w/ui/views/controls/scrollbar/overlay_scroll_bar.cc
+@@ -4,13 +4,12 @@
+ 
+ #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+ 
++#include <algorithm>
+ #include <memory>
+ 
+ #include "base/functional/bind.h"
+ #include "base/i18n/rtl.h"
+ #include "cc/paint/paint_flags.h"
+-#include "third_party/skia/include/core/SkPath.h"
+-#include "third_party/skia/include/core/SkPathBuilder.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+@@ -33,8 +32,6 @@ constexpr int kThumbThickness =
+ constexpr int kThumbHoverOffset = 4;
+ // The layout size of the thumb stroke, in DIP.
+ constexpr int kThumbStroke = ui::kOverlayScrollbarStrokeWidth;
+-// The visual size of the thumb stroke, in px.
+-constexpr int kThumbStrokeVisualSize = ui::kOverlayScrollbarStrokeWidth;
+ 
+ }  // namespace
+ 
+@@ -79,35 +76,19 @@ void OverlayScrollBar::Thumb::OnPaint(gfx::Canvas* canvas) {
+   fill_bounds.Inset(gfx::InsetsF::TLBR(kThumbStroke, kThumbStroke,
+                                        IsHorizontal() ? 0 : kThumbStroke,
+                                        IsHorizontal() ? kThumbStroke : 0));
+-  canvas->DrawRect(fill_bounds, fill_flags);
+-
+-  cc::PaintFlags stroke_flags;
+-  stroke_flags.setStyle(cc::PaintFlags::kStroke_Style);
+-  stroke_flags.setColor(GetColorProvider()->GetColor(
+-      hovered ? ui::kColorOverlayScrollbarStrokeHovered
+-              : ui::kColorOverlayScrollbarStroke));
+-  stroke_flags.setStrokeWidth(kThumbStrokeVisualSize);
+-  stroke_flags.setStrokeCap(cc::PaintFlags::kSquare_Cap);
+-
+-  // The stroke is a single pixel, so we must deal with the unscaled canvas.
+-  const float dsf = canvas->UndoDeviceScaleFactor();
+-  gfx::RectF stroke_bounds(fill_bounds);
+-  stroke_bounds.Scale(dsf);
+-  // The stroke should be aligned to the pixel center that is nearest the fill,
+-  // so outset by a half pixel.
+-  stroke_bounds.Inset(gfx::InsetsF(-kThumbStrokeVisualSize / 2.0f));
+-  // The stroke doesn't apply to the far edge of the thumb.
+-  SkPathBuilder path;
+-  path.moveTo(gfx::PointFToSkPoint(stroke_bounds.top_right()));
+-  path.lineTo(gfx::PointFToSkPoint(stroke_bounds.origin()));
+-  path.lineTo(gfx::PointFToSkPoint(stroke_bounds.bottom_left()));
+-  if (IsHorizontal()) {
+-    path.moveTo(gfx::PointFToSkPoint(stroke_bounds.bottom_right()));
+-    path.close();
+-  } else {
+-    path.lineTo(gfx::PointFToSkPoint(stroke_bounds.bottom_right()));
+-  }
+-  canvas->DrawPath(path.detach(), stroke_flags);
++  // navegador: uma pílula solta da borda, como a das páginas, no lugar do
++  // retângulo com contorno colado nela. Sem o ponteiro ela anda
++  // kThumbHoverOffset pra fora, e o que passava da borda é que afinava o
++  // retângulo: a pílula afina aqui, inteira.
++  constexpr float kAteABorda = 2;
++  const float fim = kAteABorda + (hovered ? 0 : kThumbHoverOffset);
++  fill_bounds.Inset(IsHorizontal()
++                        ? gfx::InsetsF::TLBR(0, kAteABorda, fim, kAteABorda)
++                        : gfx::InsetsF::TLBR(kAteABorda, 0, kAteABorda, fim));
++  fill_flags.setAntiAlias(true);
++  canvas->DrawRoundRect(
++      fill_bounds, std::min(fill_bounds.width(), fill_bounds.height()) / 2.0f,
++      fill_flags);
+ }
+ 
+ void OverlayScrollBar::Thumb::OnBoundsChanged(
+diff --git i/ui/views/corewm/tooltip_view_aura.cc w/ui/views/corewm/tooltip_view_aura.cc
+index 71b6a7965f..d79846d6d6 100644
+--- i/ui/views/corewm/tooltip_view_aura.cc
++++ w/ui/views/corewm/tooltip_view_aura.cc
+@@ -7,9 +7,11 @@
+ #include <utility>
+ 
+ #include "base/strings/string_util.h"
++#include "build/build_config.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/accessibility/ax_node_data.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/text_elider.h"
+@@ -23,7 +25,11 @@ namespace views::corewm {
+ namespace {
+ 
+ constexpr int kTooltipBorderThickness = 1;
+-constexpr gfx::Insets kBorderInset = gfx::Insets::TLBR(4, 8, 5, 8);
++// navegador: um pouco mais de ar e cantos arredondados. No Windows a janela da
++// dica é opaca (CanUseTranslucentTooltipWidget em tooltip_aura.cc) e um canto
++// redondo mostraria preto.
++constexpr gfx::Insets kBorderInset = gfx::Insets::TLBR(5, 9, 6, 9);
++constexpr float kRaio = BUILDFLAG(IS_WIN) ? 0.0f : 6.0f;
+ 
+ }  // namespace
+ 
+@@ -32,10 +38,14 @@ TooltipViewAura::TooltipViewAura()
+   render_text_->SetWordWrapBehavior(gfx::WRAP_LONG_WORDS);
+   render_text_->SetMultiline(true);
+ 
+-  SetBackground(views::CreateSolidBackground(ui::kColorTooltipBackground));
++  SetBackground(views::CreateRoundedRectBackground(ui::kColorTooltipBackground,
++                                                   kRaio));
++  // navegador: um fio branco translúcido no lugar da borda na cor do texto,
++  // branca e dura no escuro. A dica é escura nos dois temas (cores.cc).
+   SetBorder(views::CreatePaddedBorder(
+-      views::CreateSolidBorder(kTooltipBorderThickness,
+-                               ui::kColorTooltipForeground),
++      views::CreateRoundedRectBorder(
++          kTooltipBorderThickness, kRaio,
++          ui::kColorSysStateRippleNeutralOnProminent),
+       kBorderInset - gfx::Insets(kTooltipBorderThickness)));
+ 
+   GetViewAccessibility().SetRole(ax::mojom::Role::kTooltip);
+diff --git i/ui/views/layout/layout_provider.cc w/ui/views/layout/layout_provider.cc
+index d7de554905..fafc59fbb3 100644
+--- i/ui/views/layout/layout_provider.cc
++++ w/ui/views/layout/layout_provider.cc
+@@ -207,7 +207,9 @@ ShapeSysTokens GetShapeSysToken(ShapeContextToken id) {
+   static constexpr auto shape_token_map =
+       base::MakeFixedFlatMap<ShapeContextTokens, ShapeSysTokens>({
+           {ShapeContextTokens::kBadgeRadius, ShapeSysTokens::kXSmall},
+-          {ShapeContextTokens::kButtonRadius, ShapeSysTokens::kFull},
++          // navegador: 8 px, como os botões dos diálogos do Norte (era a
++          // pílula inteira nos balões do Chromium).
++          {ShapeContextTokens::kButtonRadius, ShapeSysTokens::kSmall},
+           {ShapeContextTokens::kComboboxRadius, ShapeSysTokens::kSmall},
+           {ShapeContextTokens::kDialogRadius, ShapeSysTokens::kMediumSmall},
+           {ShapeContextTokens::kMenuRadius, ShapeSysTokens::kMediumSmall},
 diff --git i/ui/webui/resources/cr_components/searchbox/searchbox_match.css w/ui/webui/resources/cr_components/searchbox/searchbox_match.css
 index 95a95b4afd..e8ea773ae1 100644
 --- i/ui/webui/resources/cr_components/searchbox/searchbox_match.css
@@ -3558,6 +4730,86 @@ index 95a95b4afd..e8ea773ae1 100644
  .container:not(.actions):hover {
    background-color: var(--color-searchbox-results-background-hovered);
  }
+diff --git i/ui/webui/resources/cr_elements/cr_button/cr_button.css w/ui/webui/resources/cr_elements/cr_button/cr_button.css
+index fac023087a..bc9283217a 100644
+--- i/ui/webui/resources/cr_elements/cr_button/cr_button.css
++++ w/ui/webui/resources/cr_elements/cr_button/cr_button.css
+@@ -40,7 +40,7 @@
+   user-select: none;
+   -webkit-tap-highlight-color: transparent;
+   border: var(--cr-button-border, 1px solid var(--cr-button-border-color));
+-  border-radius: 100px;
++  border-radius: 8px;  /* navegador: o dos botões do Norte. */
+   background: var(--cr-button-background-color);
+   color: var(--cr-button-text-color);
+   font-weight: 500;
+diff --git i/ui/webui/resources/cr_elements/cr_input/cr_input_style_lit.css w/ui/webui/resources/cr_elements/cr_input/cr_input_style_lit.css
+index d07ee6a413..fe079a4e48 100644
+--- i/ui/webui/resources/cr_elements/cr_input/cr_input_style_lit.css
++++ w/ui/webui/resources/cr_elements/cr_input/cr_input_style_lit.css
+@@ -9,12 +9,15 @@
+  * #css_wrapper_metadata_end */
+ 
+ :host {
+-  --cr-input-background-color: var(--color-textfield-filled-background,
+-      var(--cr-fallback-color-surface-variant));
+-  --cr-input-border-bottom: 1px solid
+-      var(--color-textfield-filled-underline,
+-          var(--cr-fallback-color-outline));
+-  --cr-input-border-radius: 8px 8px 0 0;
++  /* navegador: o campo inteiro arredondado, sem a linha embaixo; o foco e o
++   * erro contornam, como nos diálogos do navegador. O fundo sai da cor do
++   * texto: aparece em qualquer diálogo, claro ou escuro. */
++  --cr-input-background-color:
++      color-mix(in srgb, var(--cr-primary-text-color) 7%, transparent);
++  --cr-input-border-bottom: none;
++  --cr-input-border-radius: 8px;
++  --cr-input-focus-outline: 2px solid var(--cr-input-focus-color);
++  --cr-input-underline-display: none;
+   --cr-input-color: var(--cr-primary-text-color);
+   --cr-input-error-color: var(--color-textfield-filled-error,
+       var(--cr-fallback-color-error));
+@@ -61,6 +64,12 @@
+ 
+ :host([focused_]) #input-container {
+   outline: var(--cr-input-focus-outline, none);
++  outline-offset: -2px;
++}
++
++:host([invalid]:not(.stroked)) #input-container {
++  outline: 2px solid var(--cr-input-error-color);
++  outline-offset: -2px;
+ }
+ 
+ #inner-input-container {
+@@ -178,7 +187,6 @@
+ :host([disabled]) {
+   color: var(--color-textfield-foreground-disabled,
+       var(--cr-fallback-color-disabled-foreground));
+-  --cr-input-border-bottom: 1px solid currentColor;
+   --cr-input-placeholder-color: currentColor;
+   --cr-input-color: currentColor;
+   --cr-input-background-color: var(--color-textfield-background-disabled,
+@@ -196,6 +204,7 @@
+       var(--cr-fallback-color-neutral-outline));
+   --cr-input-border-bottom: none;
+   --cr-input-border-radius: 8px;
++  --cr-input-focus-outline: none;
+   --cr-input-padding-bottom: 9px;
+   --cr-input-padding-end: 9px;
+   --cr-input-padding-start: 9px;
+diff --git i/ui/webui/resources/cr_elements/cr_search_field/cr_search_field.css w/ui/webui/resources/cr_elements/cr_search_field/cr_search_field.css
+index 0badb2f9b3..10ff76e162 100644
+--- i/ui/webui/resources/cr_elements/cr_search_field/cr_search_field.css
++++ w/ui/webui/resources/cr_elements/cr_search_field/cr_search_field.css
+@@ -39,6 +39,7 @@
+   --cr-input-background-color: transparent;
+   --cr-input-border-bottom: var(--cr-search-field-input-border-bottom);
+   --cr-input-border-radius: 0;
++  --cr-input-focus-outline: none;
+   --cr-input-error-display: none;
+   --cr-input-min-height: var(--cr-search-field-input-min-height, 24px);
+   --cr-input-padding-end: 0;
 diff --git i/ui/webui/resources/cr_elements/cr_shared_vars.css w/ui/webui/resources/cr_elements/cr_shared_vars.css
 index f478ceca5c..bfb802db0b 100644
 --- i/ui/webui/resources/cr_elements/cr_shared_vars.css

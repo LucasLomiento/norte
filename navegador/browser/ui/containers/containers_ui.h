@@ -26,6 +26,7 @@ class WebContents;
 
 namespace gfx {
 class Canvas;
+class PointF;
 }  // namespace gfx
 
 namespace tabs {
@@ -52,10 +53,19 @@ std::string Hex(SkColor cor);
 // (a cor do grupo de abas do Chromium).
 std::string NomeMaisProximo(std::string_view cor);
 
+// Desenha a bolinha de um espaço ou container sobre `fundo`. Cor que some no
+// fundo (preto na lateral escura) ganha um anel fino por dentro.
+void PintarBolinha(gfx::Canvas* canvas,
+                   const gfx::PointF& centro,
+                   float raio,
+                   SkColor cor,
+                   SkColor fundo);
+
 // Bolinha da cor do container, pros menus.
 ui::ImageModel Bolinha(std::string_view nome);
 
-// TabView::OnPaint: a barrinha colorida na esquerda da aba de container.
+// TabView::OnPaint: a barrinha colorida na esquerda da aba que está num
+// container diferente do container do espaço dela.
 void PintarIndicador(gfx::Canvas* canvas,
                      const views::View& aba,
                      const tabs::TabInterface* tab);
@@ -73,16 +83,20 @@ int AbrirEmContainer(
 
 // Troca a aba `index` por uma no container `id` (vazio = sem container), no
 // mesmo endereço e no mesmo lugar (ativa e fixada continuam), e fecha a
-// original. A janela não fecha: a nova entra antes.
+// original. A janela não fecha: a nova entra antes. `forcar`: a original sai
+// sem o "Sair do site?".
 void ReabrirEmContainer(TabStripModel* tab_strip,
                         int index,
-                        std::string_view id);
+                        std::string_view id,
+                        bool forcar = false);
 
 // Tira do container `id` as abas abertas nele, em todas as janelas do perfil
 // (reabrem no mesmo endereço, sem container). Antes de excluir o container:
 // as abas que ficassem na partição dele continuariam gravando cookies e
 // logins num lugar que nada mais limpa (o "Limpar dados" só passa pelos
-// containers da lista), e ao reiniciar voltariam fora dele, sem o login.
+// containers da lista), e ao reiniciar voltariam fora dele, sem o login. Não
+// pergunta "Sair do site?": quem ficasse na página continuaria no container
+// excluído, e a pessoa já confirmou a exclusão.
 void TirarAbasDoContainer(Profile* profile, std::string_view id);
 
 // Menu de contexto da aba: "Abrir em container" com os containers do

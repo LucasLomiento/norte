@@ -16,9 +16,14 @@
 #include "components/vector_icons/vector_icons.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
+#include "ui/compositor/layer.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
+#include "ui/gfx/geometry/insets.h"
+#include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/accessibility/view_accessibility.h"
@@ -33,8 +38,14 @@ namespace navegador::ativa_fora {
 namespace {
 
 constexpr int kAltura = 30;
+// Dos lados, a margem das abas: o aviso é mais uma linha da coluna delas (com
+// 4, sobrava 4 pra cada lado e o ícone saía do prumo dos outros).
+constexpr int kMargemDosLados = 8;
 constexpr int kMargem = 4;
+constexpr int kRaio = 8;
 constexpr int kIcone = 16;
+// Clicar deixa a aba longe da ponta da lista, fora do degradê de 16 px.
+constexpr int kFolgaAoRolar = 24;
 
 TabView* AchaAba(views::View* raiz, const tabs::TabInterface* aba) {
   if (auto* tab_view = views::AsViewClass<TabView>(raiz);
@@ -61,6 +72,10 @@ class Aviso : public views::Button, public TabStripModelObserver {
         vigia_da_lista_(this) {
     SetProperty(views::kViewIgnoredByLayoutKey, true);
     SetVisible(false);
+    // A lista rola em camadas próprias, compostas por cima do desenho do dono:
+    // sem camada, o aviso ficava atrás das abas, e nem o fundo opaco tapava.
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
     model_->AddObserver(this);
     lista_observada_.Observe(lista_);
     rolagem_ = lista_->AddContentsScrolledCallback(
@@ -99,10 +114,30 @@ class Aviso : public views::Button, public TabStripModelObserver {
     }
     const ui::ColorProvider* cores = GetColorProvider();
     const SkColor texto = cores->GetColor(kColorTabForegroundActiveFrameActive);
+    // Primeiro a cor da lateral, opaca (com o vidro ela é translúcida), e a da
+    // aba ativa por cima, que sozinha é só um véu e deixava a aba de baixo
+    // aparecer inteira.
     cc::PaintFlags fundo;
     fundo.setAntiAlias(true);
-    fundo.setColor(cores->GetColor(kColorTabBackgroundActiveFrameActive));
-    canvas->DrawRoundRect(GetLocalBounds(), 8, fundo);
+    for (const SkColor cor :
+         {SkColorSetA(cores->GetColor(ui::kColorFrameActive), SK_AlphaOPAQUE),
+          cores->GetColor(kColorTabBackgroundActiveFrameActive),
+          // Com o mouse em cima, um degrau a mais, como nas abas.
+          GetState() == STATE_HOVERED || GetState() == STATE_PRESSED
+              ? cores->GetColor(kColorTabBackgroundInactiveHoverFrameActive)
+              : SK_ColorTRANSPARENT}) {
+      fundo.setColor(cor);
+      canvas->DrawRoundRect(GetLocalBounds(), kRaio, fundo);
+    }
+    // Um fio quase invisível solta o aviso das linhas que passam atrás.
+    cc::PaintFlags fio;
+    fio.setAntiAlias(true);
+    fio.setStyle(cc::PaintFlags::kStroke_Style);
+    fio.setStrokeWidth(1.0f);
+    fio.setColor(cores->GetColor(kColorTabDividerFrameActive));
+    gfx::RectF contorno(GetLocalBounds());
+    contorno.Inset(0.5f);
+    canvas->DrawRoundRect(contorno, kRaio - 0.5f, fio);
 
     const int meio = (height() - kIcone) / 2;
     gfx::ImageSkia favicon = ajudante->GetFavicon().Rasterize(cores);
@@ -158,10 +193,10 @@ class Aviso : public views::Button, public TabStripModelObserver {
       return;
     }
     const gfx::Rect area = lista_->bounds();
-    SetBounds(area.x() + kMargem,
+    SetBounds(area.x() + kMargemDosLados,
               em_cima_ ? area.y() + kMargem
                        : area.bottom() - kAltura - kMargem,
-              area.width() - 2 * kMargem, kAltura);
+              area.width() - 2 * kMargemDosLados, kAltura);
     const TabUIHelper* ajudante = TabUIHelper::From(ativa);
     GetViewAccessibility().SetName(
         u"Aba ativa: " + (ajudante ? ajudante->GetTitle() : std::u16string()));
@@ -174,7 +209,9 @@ class Aviso : public views::Button, public TabStripModelObserver {
     if (TabView* aba = ativa && lista_ && lista_->contents()
                            ? AchaAba(lista_->contents(), ativa)
                            : nullptr) {
-      aba->ScrollViewToVisible();
+      gfx::Rect alvo = aba->GetLocalBounds();
+      alvo.Inset(gfx::Insets::VH(-kFolgaAoRolar, 0));
+      aba->ScrollRectToVisible(alvo);
     }
   }
 

@@ -77,7 +77,9 @@ notes notebook-pen
 file_download_off file-x
 file_save_off save-off
 find_in_page text-search
-manage_search text-search
+# A busca de abas. O text-search fica só pro "Localizar", e a Memória tem o
+# dela (menu/book_text).
+manage_search search
 text_analysis scan-text
 document_scanner scan-text
 text_select_end text-cursor
@@ -185,8 +187,10 @@ database database
 database_off database
 protocol_handler link
 protocol_handler_off unlink
-ad megaphone
-ad_off megaphone-off
+# Só a linha do bloqueador nas informações do site usa os dois: "ad_off" é
+# com os anúncios barrados (bloqueador ligado).
+ad shield-off
+ad_off shield-check
 visibility eye
 visibility_filled eye
 visibility_off eye-off

@@ -11,7 +11,7 @@ O Norte é um navegador em cima do Chromium, com as abas numa lateral, **espaço
 ## Recursos
 
 - **Lateral com as abas.** Some com `Ctrl+S` e volta por cima da página quando o ponteiro encosta na borda esquerda.
-- **Espaços.** Cada espaço tem as próprias abas, sites fixados, pastas e favoritos, e uma cor. Para trocar: o nome no alto da lateral, os botões laterais do mouse em cima dela ou `Ctrl+Alt+←/→`.
+- **Espaços.** Cada espaço tem as próprias abas, sites fixados, pastas, favoritos e uma cor. Use `Alt + Mouse 4` para o anterior e `Alt + Mouse 5` para o próximo. Na lateral, basta usar os botões do mouse sem Alt. Também dá para clicar no nome do espaço ou usar `Ctrl+Alt+←/→`.
 - **Containers.** Cookies e logins separados dentro do mesmo perfil, como os do Firefox. Cada espaço pode abrir as abas num container.
 - **Vários perfis**, cada um na própria janela.
 - **Bloqueador de anúncios e rastreadores.** Usa a EasyList, a EasyPrivacy, a EasyList Portuguese e os consertos do uBlock Origin. Barra as requisições, esconde os espaços dos anúncios e conserta os sites que dependem dos scripts barrados. Dá para liberar um site pelo ícone dele na barra de endereço.

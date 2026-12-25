@@ -106,6 +106,20 @@ inline constexpr char kPreviaPref[] = "navegador.previa.shift_clique";
 // próprio Chromium; ver navegador/browser/ui/inicio.h).
 inline constexpr char kInicioHoraPref[] = "navegador.inicio.hora";
 inline constexpr char kInicioDataPref[] = "navegador.inicio.data";
+// "Continuar": as abas fechadas há pouco, embaixo da data; e a contagem do
+// que o bloqueador barrou, no pé.
+inline constexpr char kInicioContinuarPref[] = "navegador.inicio.continuar";
+inline constexpr char kInicioContagemPref[] = "navegador.inicio.contagem";
+// Quantos anúncios e rastreadores o bloqueador barrou neste perfil (só fica
+// neste computador; a janela anônima não conta).
+inline constexpr char kBarradosPref[] = "navegador.bloqueador.barrados";
+// Ctrl+Tab anda pelas abas do espaço por ordem de uso, num cartão com as
+// miniaturas (navegador/browser/ui/alternador.h); desligado, pela ordem da
+// lista, como o Chromium.
+inline constexpr char kAlternadorPref[] = "navegador.abas.alternador";
+// O que a pessoa apagou de cada site com "Apagar elementos deste site…"
+// (navegador/browser/ui/apagador.h): {site: [seletor CSS, ...]}.
+inline constexpr char kApagadosPref[] = "navegador.estilos.apagados";
 // Memória (navegador/browser/memoria/memoria.h): guardar o texto das páginas
 // lidas; por quantos dias (0 = sempre); e-mail e conversas (Gmail, WhatsApp,
 // Slack...) também; e o que fica de fora: sites (hosts, valem os subdomínios)

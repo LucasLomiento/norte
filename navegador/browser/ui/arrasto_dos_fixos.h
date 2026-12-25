@@ -20,12 +20,14 @@ class PreviaDeArrasto {
   // A primeira linha e, numa pasta aberta, as que vão junto com ela.
   void Levar(views::View* lateral, views::View* linha, int y);
   void TrocarFormato(std::unique_ptr<views::View> outro);
-  void Acompanhar(gfx::Point origem, bool sobre_pasta);
+  void Acompanhar(gfx::Point origem, bool sobre_pasta, int altura_maxima);
   gfx::Point origem() const;
   void Devolver();
 
   void Deslizar(views::View* linha, gfx::Vector2d para);
-  void Encaixar(views::View* linha, gfx::Vector2d de);
+  void Encaixar(views::View* linha,
+                gfx::Vector2d de,
+                views::View* recorte = nullptr);
   void Repor();
   void Limpar();
 

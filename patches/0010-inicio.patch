@@ -301,3 +301,20 @@ index d17d0a85a9..02a3ffe603 100644
    mojo::Receiver<most_visited::mojom::MostVisitedPageHandlerFactory>
        most_visited_page_factory_receiver_;
    raw_ptr<Profile> profile_;
+diff --git i/chrome/browser/ui/webui/ntp/new_tab_ui.cc w/chrome/browser/ui/webui/ntp/new_tab_ui.cc
+index 4eb4b4f34b..88ef52ecc3 100644
+--- i/chrome/browser/ui/webui/ntp/new_tab_ui.cc
++++ w/chrome/browser/ui/webui/ntp/new_tab_ui.cc
+@@ -51,8 +51,10 @@ bool NewTabUIConfig::IsWebUIEnabled(content::BrowserContext* browser_context) {
+   // NTPResourceCache::GetNewTabHTML!
+   switch (NTPResourceCache::GetWindowType(profile)) {
+     case NTPResourceCache::NORMAL:
+-      LOG(ERROR) << "Requested load of chrome://newtab/ for incorrect "
+-                    "profile type.";
++      // navegador: acontece a cada aba nova numa janela normal (a pergunta é
++      // feita antes de o endereço ser trocado) e enchia o registro de erros.
++      VLOG(1) << "Requested load of chrome://newtab/ for incorrect "
++                 "profile type.";
+       // TODO(crbug.com/40244589): Add DumpWithoutCrashing() here.
+       return false;
+     case NTPResourceCache::INCOGNITO:

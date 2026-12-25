@@ -128,6 +128,22 @@ index 8b71e2d226..4ad60a5cb7 100644
    html_source->AddBoolean("showAiPageAiFeatureSection",
                            show_ai_features_section);
  
+diff --git i/components/security_interstitials/content/ssl_blocking_page_base.cc w/components/security_interstitials/content/ssl_blocking_page_base.cc
+index 917f8c6a85..c39a65771d 100644
+--- i/components/security_interstitials/content/ssl_blocking_page_base.cc
++++ w/components/security_interstitials/content/ssl_blocking_page_base.cc
+@@ -34,8 +34,9 @@ SSLBlockingPageBase::SSLBlockingPageBase(
+           web_contents,
+           request_url,
+           std::move(controller_client)),
+-      can_show_enhanced_protection_message_(
+-          can_show_enhanced_protection_message) {}
++      // navegador: sem o convite pra proteção reforçada, que é do Chrome e
++      // manda os endereços visitados pro Google.
++      can_show_enhanced_protection_message_(false) {}
+ 
+ SSLBlockingPageBase::~SSLBlockingPageBase() = default;
+ 
 diff --git i/components/signin/internal/identity_manager/primary_account_manager.cc w/components/signin/internal/identity_manager/primary_account_manager.cc
 index a8e83d9cf9..e6877311e5 100644
 --- i/components/signin/internal/identity_manager/primary_account_manager.cc

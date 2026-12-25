@@ -160,6 +160,21 @@ index aaef65951a..e73d57c8df 100644
  
    ChromeTranslateClient::CreateForWebContents(new_contents);
  
+diff --git i/chrome/browser/ui/views/page_info/permission_toggle_row_view.cc w/chrome/browser/ui/views/page_info/permission_toggle_row_view.cc
+index 5fa04fcde9..bfd21c4c26 100644
+--- i/chrome/browser/ui/views/page_info/permission_toggle_row_view.cc
++++ w/chrome/browser/ui/views/page_info/permission_toggle_row_view.cc
+@@ -82,7 +82,9 @@ PermissionToggleRowView::PermissionToggleRowView(
+ 
+   // Add extra details as sublabel.
+   std::u16string detail = delegate->GetPermissionDetail(permission.type);
+-  if (!detail.empty()) {
++  // navegador: a do bloqueador já diz o estado (UpdateUiOnPermissionChanged);
++  // com o detalhe, eram duas linhas com a mesma frase.
++  if (!detail.empty() && permission.type != ContentSettingsType::ADS) {
+     row_view_->AddSecondaryLabel(detail);
+   }
+ 
 diff --git i/chrome/common/chrome_isolated_world_ids.h w/chrome/common/chrome_isolated_world_ids.h
 index a095f3c9f5..8d7ce449ef 100644
 --- i/chrome/common/chrome_isolated_world_ids.h
@@ -215,7 +230,7 @@ index 52f120d73c..ea21cd35f1 100644
    extensions::ExtensionsRendererClient::Get()->RunScriptsAtDocumentStart(
        render_frame);
 diff --git i/chrome/renderer/chrome_render_frame_observer.cc w/chrome/renderer/chrome_render_frame_observer.cc
-index 0cd3d2a1fb..37faea0b15 100644
+index 0cd3d2a1fb..be583f41d6 100644
 --- i/chrome/renderer/chrome_render_frame_observer.cc
 +++ w/chrome/renderer/chrome_render_frame_observer.cc
 @@ -27,6 +27,7 @@
@@ -252,7 +267,7 @@ index 0cd3d2a1fb..37faea0b15 100644
    // Update crash keys on any frame transition, not just the main frame.
    UpdateLoadedOriginCrashKeys();
  
-@@ -685,6 +691,115 @@ void ChromeRenderFrameObserver::LoadBlockedPlugins(
+@@ -685,6 +691,119 @@ void ChromeRenderFrameObserver::LoadBlockedPlugins(
  #endif  // BUILDFLAG(ENABLE_PLUGINS)
  }
  
@@ -336,9 +351,13 @@ index 0cd3d2a1fb..37faea0b15 100644
 +  }
 +  // O estilo da pessoa: folha do autor, por cima das do site (sem precisar
 +  // de !important, como num CSS da própria página).
++  // A chave diz ao Blink pra pôr depois das do site (style_sheet_collection.cc):
++  // as injetadas entram antes, e no empate ganhava a do site.
 +  if (!regras.estilo.empty()) {
++    const blink::WebStyleSheetKey chave =
++        blink::WebString::FromUtf8("navegador-estilo");
 +    quadro->GetDocument().InsertStyleSheet(
-+        blink::WebString::FromUtf8(regras.estilo), nullptr,
++        blink::WebString::FromUtf8(regras.estilo), &chave,
 +        blink::WebCssOrigin::kAuthor);
 +  }
 +}
@@ -469,11 +488,157 @@ index 929a3b29ee..2784dd31f3 100644
    }
  
    if (info.type == ContentSettingsType::GEOLOCATION) {
+diff --git i/components/page_info/page_info_ui.cc w/components/page_info/page_info_ui.cc
+index a4c1c51327..61ef36f818 100644
+--- i/components/page_info/page_info_ui.cc
++++ w/components/page_info/page_info_ui.cc
+@@ -226,6 +226,22 @@ PermissionSetting GetEffectiveSetting(
+   return setting.value_or(default_setting);
+ }
+ 
++// navegador: "Anúncios" é a linha do bloqueador, ao contrário das outras:
++// ligada quando os anúncios não passam, e desligar libera o site.
++bool BloqueadorAtivo(const PageInfo::PermissionInfo& permission) {
++  return std::get<ContentSetting>(GetEffectiveSetting(
++             permission.type, permission.setting,
++             permission.default_setting)) != CONTENT_SETTING_ALLOW;
++}
++
++std::u16string EstadoDoBloqueador(const PageInfo::PermissionInfo& permission) {
++  if (BloqueadorAtivo(permission)) {
++    return u"Anúncios e rastreadores bloqueados";
++  }
++  return permission.setting ? u"Desligado neste site"
++                            : u"Desligado nas Configurações";
++}
++
+ void CreateOppositeToDefaultSiteException(
+     PageInfo::PermissionInfo& permission,
+     ContentSetting opposite_to_block_setting) {
+@@ -560,6 +576,9 @@ PageInfoUI::~PageInfoUI() = default;
+ 
+ // static
+ std::u16string PageInfoUI::PermissionTypeToUIString(ContentSettingsType type) {
++  if (type == ContentSettingsType::ADS) {
++    return u"Bloqueador de anúncios";  // navegador: ver BloqueadorAtivo.
++  }
+   for (const PermissionUIInfo& info : GetContentSettingsUIInfo()) {
+     if (info.type == type)
+       return l10n_util::GetStringUTF16(info.string_id);
+@@ -614,6 +633,9 @@ PageInfoUI::GetContentSettingsUIInfoForTesting() {
+ std::u16string PageInfoUI::PermissionStateToUIString(
+     PageInfoUiDelegate* delegate,
+     const PageInfo::PermissionInfo& permission) {
++  if (permission.type == ContentSettingsType::ADS) {
++    return EstadoDoBloqueador(permission);  // navegador
++  }
+   int message_id = kInvalidResourceID;
+ 
+   auto* info = PermissionSettingsRegistry::GetInstance()->Get(permission.type);
+@@ -677,7 +699,9 @@ std::u16string PageInfoUI::PermissionMainPageStateToUIString(
+   auto* info = PermissionSettingsRegistry::GetInstance()->Get(permission.type);
+   CHECK(info);
+ 
++  // navegador: a linha do bloqueador diz sempre o estado, mesmo o escolhido.
+   if (permission.is_one_time || !permission.setting ||
++      permission.type == ContentSettingsType::ADS ||
+       info->delegate().IsUndecided(*permission.setting)) {
+     return PermissionStateToUIString(delegate, permission);
+   }
+@@ -812,6 +836,12 @@ void PageInfoUI::ToggleBetweenAllowAndBlock(
+     default:
+       NOTREACHED();
+   }
++  // navegador: de volta ao padrão do perfil, o site não guarda uma exceção
++  // (senão ele deixava de seguir o interruptor das Configurações).
++  if (permission.type == ContentSettingsType::ADS &&
++      permission.setting == permission.default_setting) {
++    permission.setting.reset();
++  }
+ }
+ 
+ // static
+@@ -864,6 +894,10 @@ void PageInfoUI::ToggleBetweenRememberAndForget(
+ 
+ // static
+ bool PageInfoUI::IsToggleOn(const PageInfo::PermissionInfo& permission) {
++  if (permission.type == ContentSettingsType::ADS) {
++    return BloqueadorAtivo(permission);  // navegador
++  }
++
+   PermissionSetting effective_setting = GetEffectiveSetting(
+       permission.type, permission.setting, permission.default_setting);
+ 
 diff --git i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc
-index 8395752843..6fb9a84d72 100644
+index 8395752843..a5a45bdc52 100644
 --- i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc
 +++ w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc
-@@ -577,7 +577,8 @@ void ContentSubresourceFilterThrottleManager::OnChildFrameNavigationEvaluated(
+@@ -13,6 +13,7 @@
+ #include "base/functional/bind.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
++#include "base/no_destructor.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/trace_event/trace_event.h"
+ #include "base/trace_event/traced_value.h"
+@@ -53,9 +54,28 @@
+ 
+ namespace subresource_filter {
+ 
++namespace {
++
++// navegador: a contagem do que foi barrado (SetNavegadorBarrouCallback).
++ContentSubresourceFilterThrottleManager::NavegadorBarrouCallback&
++NavegadorBarrou() {
++  static base::NoDestructor<
++      ContentSubresourceFilterThrottleManager::NavegadorBarrouCallback>
++      callback;
++  return *callback;
++}
++
++}  // namespace
++
+ // static
+ const int ContentSubresourceFilterThrottleManager::kUserDataKey;
+ 
++// static
++void ContentSubresourceFilterThrottleManager::SetNavegadorBarrouCallback(
++    NavegadorBarrouCallback callback) {
++  NavegadorBarrou() = std::move(callback);
++}
++
+ // static
+ void ContentSubresourceFilterThrottleManager::BindReceiver(
+     mojo::PendingAssociatedReceiver<mojom::SubresourceFilterHost>
+@@ -546,8 +566,13 @@ void ContentSubresourceFilterThrottleManager::OnPageActivationComputed(
+     return;
+   }
+ 
++  // navegador: sem as mensagens no console ("Chrome is blocking ads on this
++  // site because this site tends to show ads that..."): com o filtro em todo
++  // site, diriam isso de toda página, uma vez por pedido barrado.
++  mojom::ActivationState sem_mensagens = activation_state;
++  sem_mensagens.enable_logging = false;
+   it->second->NotifyPageActivationWithRuleset(EnsureRulesetHandle(),
+-                                              activation_state);
++                                              sem_mensagens);
+ }
+ 
+ void ContentSubresourceFilterThrottleManager::OnChildFrameNavigationEvaluated(
+@@ -564,6 +589,12 @@ void ContentSubresourceFilterThrottleManager::OnChildFrameNavigationEvaluated(
+       EnsureFrameAdEvidence(navigation_handle);
+   tracked_frames_.find(frame_tree_node_id)->second.load_policy = load_policy;
+ 
++  // navegador: um quadro de anúncio barrado (não passa pelo filtro do processo
++  // da página, então não vem no SetDocumentLoadStatistics).
++  if (load_policy == LoadPolicy::DISALLOW && NavegadorBarrou()) {
++    NavegadorBarrou().Run(navigation_handle->GetWebContents(), 1);
++  }
++
+   // TODO(crbug.com/347625215): This is rarely hit. After fixing, upgrade to a
+   // CHECK.
+   DCHECK_EQ(
+@@ -577,7 +608,8 @@ void ContentSubresourceFilterThrottleManager::OnChildFrameNavigationEvaluated(
  
  void ContentSubresourceFilterThrottleManager::
      MaybeCreateAndAddNavigationThrottles(
@@ -483,7 +648,7 @@ index 8395752843..6fb9a84d72 100644
    content::NavigationHandle& navigation_handle = registry.GetNavigationHandle();
    CHECK(!navigation_handle.IsSameDocument());
    CHECK(!ShouldInheritActivation(navigation_handle.GetURL()));
-@@ -595,7 +596,8 @@ void ContentSubresourceFilterThrottleManager::
+@@ -595,7 +627,8 @@ void ContentSubresourceFilterThrottleManager::
    CHECK(!ongoing_activation_throttles_.contains(
        navigation_handle.GetNavigationId()));
    if (auto activation_throttle =
@@ -493,7 +658,7 @@ index 8395752843..6fb9a84d72 100644
      ongoing_activation_throttles_[navigation_handle.GetNavigationId()] =
          activation_throttle.get();
      registry.AddThrottle(std::move(activation_throttle));
-@@ -669,13 +671,17 @@ void ContentSubresourceFilterThrottleManager::
+@@ -669,13 +702,17 @@ void ContentSubresourceFilterThrottleManager::
  std::unique_ptr<ActivationStateComputingNavigationThrottle>
  ContentSubresourceFilterThrottleManager::
      MaybeCreateActivationStateComputingThrottle(
@@ -513,11 +678,54 @@ index 8395752843..6fb9a84d72 100644
        mojom::ActivationState ad_tagging_state;
        ad_tagging_state.activation_level = mojom::ActivationLevel::kDryRun;
        throttle->NotifyPageActivationWithRuleset(EnsureRulesetHandle(),
+@@ -855,6 +892,12 @@ void ContentSubresourceFilterThrottleManager::SetDocumentLoadStatistics(
+   if (statistics_) {
+     statistics_->OnDocumentLoadStatistics(*statistics);
+   }
++  // navegador: os pedidos que o processo da página barrou neste documento.
++  if (statistics->num_loads_disallowed > 0 && NavegadorBarrou()) {
++    NavegadorBarrou().Run(content::WebContents::FromRenderFrameHost(
++                              &receiver_.CurrentTargetFrame()),
++                          statistics->num_loads_disallowed);
++  }
+ }
+ 
+ void ContentSubresourceFilterThrottleManager::OnAdsViolationTriggered(
 diff --git i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h
-index 2852732513..e5f051bc6a 100644
+index 2852732513..005cb7d1b4 100644
 --- i/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h
 +++ w/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h
-@@ -178,7 +178,8 @@ class ContentSubresourceFilterThrottleManager
+@@ -10,6 +10,7 @@
+ #include <optional>
+ #include <vector>
+ 
++#include "base/functional/callback.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/raw_ref.h"
+@@ -30,6 +31,7 @@ class NavigationHandle;
+ class NavigationThrottleRegistry;
+ class Page;
+ class RenderFrameHost;
++class WebContents;
+ }  // namespace content
+ 
+ namespace subresource_filter {
+@@ -111,6 +113,13 @@ class ContentSubresourceFilterThrottleManager
+  public:
+   static const int kUserDataKey = 0;
+ 
++  // navegador: quem conta o que o filtro barrou (um só no processo,
++  // navegador/browser/ui/bloqueador.cc). Recebe quantos pedidos de uma vez:
++  // os de um documento quando ele termina de carregar, ou um quadro inteiro.
++  using NavegadorBarrouCallback =
++      base::RepeatingCallback<void(content::WebContents*, int)>;
++  static void SetNavegadorBarrouCallback(NavegadorBarrouCallback callback);
++
+   // Binds a remote in the given RenderFrame to the correct
+   // ContentSubresourceFilterThrottleManager in the browser.
+   static void BindReceiver(mojo::PendingAssociatedReceiver<
+@@ -178,7 +187,8 @@ class ContentSubresourceFilterThrottleManager
    //
    // Note that there is currently no constraints on the ordering of throttles.
    void MaybeCreateAndAddNavigationThrottles(
@@ -527,7 +735,7 @@ index 2852732513..e5f051bc6a 100644
  
    PageLoadStatistics* page_load_statistics() const { return statistics_.get(); }
  
-@@ -270,7 +271,8 @@ class ContentSubresourceFilterThrottleManager
+@@ -270,7 +280,8 @@ class ContentSubresourceFilterThrottleManager
        content::NavigationThrottleRegistry& registry);
    std::unique_ptr<ActivationStateComputingNavigationThrottle>
    MaybeCreateActivationStateComputingThrottle(
@@ -690,6 +898,58 @@ index 6d4fc7fb03..27d081d3cb 100644
  
    UnindexedRulesetInfo queued_unindexed_ruleset_info_;
    bool is_initialized_;
+diff --git i/components/subresource_filter/content/renderer/subresource_filter_agent.cc w/components/subresource_filter/content/renderer/subresource_filter_agent.cc
+index fd8479fe6c..aeee5d25d7 100644
+--- i/components/subresource_filter/content/renderer/subresource_filter_agent.cc
++++ w/components/subresource_filter/content/renderer/subresource_filter_agent.cc
+@@ -372,7 +372,11 @@ void SubresourceFilterAgent::DidFinishLoad() {
+   }
+   const auto& statistics =
+       filter_for_last_created_document_->filter().statistics();
+-  SendDocumentLoadStatistics(statistics);
++  // navegador: a contagem da nova aba (NavegadorBarrados).
++  auto contadas = statistics.Clone();
++  contadas->num_loads_disallowed =
++      filter_for_last_created_document_->NavegadorBarrados();
++  SendDocumentLoadStatistics(*contadas);
+ }
+ 
+ void SubresourceFilterAgent::WillCreateWorkerFetchContext(
+diff --git i/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.cc w/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.cc
+index 6be3923384..a4e16d3d61 100644
+--- i/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.cc
++++ w/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.cc
+@@ -121,6 +121,7 @@ uint64_t WebDocumentSubresourceFilterImpl::GetRulesetId() const {
+ }
+ 
+ void WebDocumentSubresourceFilterImpl::ReportDisallowedLoad() {
++  ++navegador_barrados_;  // navegador
+   if (!first_disallowed_load_callback_.is_null()) {
+     std::move(first_disallowed_load_callback_).Run();
+   }
+diff --git i/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.h w/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.h
+index a362e277ce..fa0dd057f4 100644
+--- i/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.h
++++ w/components/subresource_filter/content/renderer/web_document_subresource_filter_impl.h
+@@ -69,6 +69,10 @@ class WebDocumentSubresourceFilterImpl final
+ 
+   const DocumentSubresourceFilter& filter() const { return filter_; }
+ 
++  // navegador: só os pedidos de verdade. A leitura antecipada do HTML também
++  // consulta o filtro, e num_loads_disallowed conta as duas vezes.
++  int NavegadorBarrados() const { return navegador_barrados_; }
++
+   // blink::WebDocumentSubresourceFilter:
+   LoadPolicy GetLoadPolicy(const blink::WebURL& resourceUrl,
+                            network::mojom::RequestDestination,
+@@ -109,6 +113,7 @@ class WebDocumentSubresourceFilterImpl final
+   mojom::ActivationState activation_state_;
+   DocumentSubresourceFilter filter_;
+   base::OnceClosure first_disallowed_load_callback_;
++  int navegador_barrados_ = 0;  // navegador
+   base::WeakPtrFactory<WebDocumentSubresourceFilterImpl> weak_ptr_factory_{
+       this};
+ };
 diff --git i/third_party/blink/public/web/web_document.h w/third_party/blink/public/web/web_document.h
 index dfb05059d0..bc53500d52 100644
 --- i/third_party/blink/public/web/web_document.h
@@ -709,6 +969,49 @@ index dfb05059d0..bc53500d52 100644
    // Removes the CSS which was previously inserted by a call to
    // InsertStyleSheet().
    void RemoveInsertedStyleSheet(const WebStyleSheetKey&,
+diff --git i/third_party/blink/renderer/core/css/style_sheet_collection.cc w/third_party/blink/renderer/core/css/style_sheet_collection.cc
+index da366d899a..ec149dde87 100644
+--- i/third_party/blink/renderer/core/css/style_sheet_collection.cc
++++ w/third_party/blink/renderer/core/css/style_sheet_collection.cc
+@@ -44,6 +44,10 @@
+ 
+ namespace blink {
+ 
++// navegador: a chave da folha com o estilo da pessoa pro site
++// (chrome/renderer/chrome_render_frame_observer.cc, NavegadorAplicar).
++static constexpr char kNavegadorEstilo[] = "navegador-estilo";
++
+ static void CreateRuleSets(const StyleEngine& engine,
+                            const MixinMap& effective_mixins,
+                            ActiveStyleSheetVector& active_style_sheets,
+@@ -165,6 +169,9 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
+   if (!is_shadow_tree_) {
+     for (auto& sheet :
+          GetDocument().GetStyleEngine().InjectedAuthorStyleSheets()) {
++      if (sheet.first == kNavegadorEstilo) {
++        continue;  // navegador: vai por último.
++      }
+       new_active_style_sheets.push_back(std::pair(sheet.second, nullptr));
+     }
+   }
+@@ -193,6 +200,17 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
+     }
+   }
+ 
++  // navegador: o estilo da pessoa pro site vale por cima dele
++  // (navegador/browser/ui/estilos.h).
++  if (!is_shadow_tree_) {
++    for (auto& sheet :
++         GetDocument().GetStyleEngine().InjectedAuthorStyleSheets()) {
++      if (sheet.first == kNavegadorEstilo) {
++        new_active_style_sheets.push_back(std::pair(sheet.second, nullptr));
++      }
++    }
++  }
++
+   if (!is_shadow_tree_) {
+     for (CSSStyleSheet* inspector_sheet :
+          GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 diff --git i/third_party/blink/renderer/core/exported/web_document.cc w/third_party/blink/renderer/core/exported/web_document.cc
 index 088e68a775..0fc64ecff6 100644
 --- i/third_party/blink/renderer/core/exported/web_document.cc

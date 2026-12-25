@@ -144,11 +144,131 @@ def conferir_secoes(binario, saida):
     print("OK ao atravessar a divisória e usar a grade vazia")
 
 
+def conferir_divisor(binario, modo, saida):
+    def preparar(perfil, inicio):
+        configurar(perfil, inicio)
+        arquivo = perfil / "Default/Preferences"
+        prefs = json.loads(arquivo.read_text())
+        prefs["navegador"]["lateral"]["quadro_de_favoritos"] = False
+        fixos = prefs["navegador"]["espacos"]["fixos"]
+        del fixos["favoritos:Casa"]
+        estudos, equipe, projetos, viagens = fixos["Casa"][:4]
+        fixos["Casa"] = [equipe, estudos, projetos, viagens]
+        arquivo.write_text(json.dumps(prefs))
+
+    def segurar(y):
+        t.acao("move", 98, y, espera=.04)
+        t.acao("down", espera=.04)
+
+    def conferir_pasta(y, estado):
+        linha = 130 + t.divisor()
+        abas = t.tela(6, linha, 178, 155)
+        segurar(y)
+        # A captura continua na pasta mesmo sobre as abas e Nova aba.
+        for destino in (linha + 60, linha + 135, linha + 25):
+            t.acao("move", 98, destino, espera=.25)
+            atual = t.tela(6, linha, 178, 155)
+            if saida:
+                t.tela(0, 0, 192, 540).save(saida / f"{modo}-{estado}-{destino}.png")
+            assert ImageChops.difference(abas, atual).getbbox() is None, (
+                estado, "A pasta cobriu o divisor ou as abas", destino)
+        t.acao("up", espera=.4)
+
+    perfil = "divisor-" + modo
+    with t.paginas() as inicio, t.navegador(
+            binario, perfil, "x11", inicio, configurar=preparar,
+            opcoes=[inicio + "?a", inicio + "?b"] +
+                   (["--force-prefers-reduced-motion"] if modo == "reduzido" else [])):
+        t.acao("move", 420, 355)
+        t.acao("key", "ctrl+s", espera=.6)
+        t.acao("move", 1, 215, espera=.45)
+        t.acao("move", 98, 65)
+        ultima = 130 + t.divisor() - 27
+        conferir_pasta(ultima - 3 * 35, "fechada")
+        t.acao("click", 98, ultima)
+        linha = 130 + t.divisor()
+        assert linha == ultima + 27 + 3 * 35, "Equipe não ficou no fim dos fixados"
+        conferir_pasta(ultima, "aberta")
+
+        def base_da_aba():
+            # O globo da última aba fica à esquerda do texto. O cartão de
+            # Pesquisa passa de um lado ao outro da faixa que medimos.
+            px = t.tela(17, linha + 42, 11, 68).load()
+            return max((y for y in range(68) if any(
+                px[x, y][1] > 90 for x in range(11))), default=-1)
+
+        def conferir_deslize(delta, *acao):
+            passos = t.acao(*acao, medir=base_da_aba, espera=.02)
+            assert abs(passos[-1] - passos[0] - delta) <= 1, passos
+            assert passos == sorted(passos, reverse=delta < 0), passos
+            assert (len(set(passos)) > 2) == (modo != "reduzido"), passos
+            print(modo, "última aba", sorted(set(passos)), flush=True)
+
+        segurar(ultima + 35)
+        # A vaga antes da segunda aba não desloca a última. Na volta,
+        # encolher o recorte cedo demais faz o ícone dela desaparecer.
+        base = base_da_aba()
+        assert base > 35, base
+        for y in (linha + 18, linha - 12):
+            passos = t.acao("move", 98, y, medir=base_da_aba, espera=.02)
+            assert all(abs(p - base) <= 1 for p in passos), passos
+        conferir_deslize(-35, "move", 98, linha + 140)
+        conferir_deslize(35, "move", 98, linha - 12)
+        conferir_deslize(-35, "move", 98, linha + 140)
+        conferir_deslize(35, "key-fast", "esc")
+        t.acao("up")
+        assert 130 + t.divisor() == linha, "O cancelamento deixou uma vaga"
+
+    prefs = json.loads((Path.home() / perfil / "Default/Preferences").read_text())
+    casa = prefs["navegador"]["espacos"]["fixos"]["Casa"]
+    assert [x["id"] for x in casa] == ["Estudos", "Projetos", "Viagens", "Equipe"]
+    assert [x["id"] for x in casa[-1]["itens"]] == ["Pesquisa", "Mapas", "Cidades"]
+    print("OK no limite da pasta e na passagem do site pelas abas", modo)
+
+
+def conferir_esc_no_endereco(binario, saida):
+    """Numa aba nova o foco está na barra de endereço, que fica com o Esc antes
+    dos atalhos da janela: ele só tirava o foco dela, e soltar reordenava."""
+    def fixados():
+        return t.tela(5, 148, 179, 212)
+
+    def foto(nome):
+        if saida:
+            t.tela(0, 0, 192, 620).save(saida / f"endereco-{nome}.png")
+
+    with t.paginas() as inicio, t.navegador(
+            binario, "endereco", "x11", inicio, configurar=configurar):
+        t.acao("move", 420, 355)
+        t.acao("key", "ctrl+l", espera=.4)
+        antes = fixados()
+        t.acao("move", 80, 302, espera=.04)
+        t.acao("down", espera=.05)
+        t.acao("move", 80, 175, espera=.25)
+        foto("arrastando")
+        assert ImageChops.difference(antes, fixados()).getbbox(), "O arrasto não começou"
+        t.acao("key-fast", "esc", espera=.35)
+        foto("cancelado")
+        # Ainda com o botão apertado: andar não pega o cartão de volta.
+        t.acao("move", 80, 210, espera=.25)
+        t.acao("up", espera=.4)
+        t.acao("move", 420, 355, espera=.1)
+        assert ImageChops.difference(antes, fixados()).getbbox() is None, (
+            "O Esc com o foco no endereço não devolveu a pasta")
+
+    arquivo = Path.home() / "endereco/Default/Preferences"
+    casa = json.loads(arquivo.read_text())["navegador"]["espacos"]["fixos"]["Casa"]
+    assert [x["id"] for x in casa] == [
+        "Estudos", "Equipe", "Projetos", "Viagens", "Jornal", "Agenda"], casa
+    print("OK no Esc com o foco na barra de endereço")
+
+
 def testar(binario, saida):
     pasta = Path(saida) if saida else None
     for modo in ("normal", "reduzido"):
         conferir(binario, modo, pasta)
+        conferir_divisor(binario, modo, pasta)
     conferir_secoes(binario, pasta)
+    conferir_esc_no_endereco(binario, pasta)
 
 
 def main():

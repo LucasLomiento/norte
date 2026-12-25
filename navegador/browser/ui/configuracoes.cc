@@ -6,11 +6,13 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/containers/adapters.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
@@ -18,6 +20,7 @@
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
@@ -83,12 +86,18 @@
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/render_text.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
+#include "ui/gfx/geometry/point_f.h"
+#include "ui/gfx/geometry/rounded_corners_f.h"
+#include "ui/gfx/paint_vector_icon.h"
+#include "ui/gfx/scoped_canvas.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/animation/ink_drop.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
+#include "ui/views/bubble/bubble_frame_view.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/checkbox.h"
 #include "ui/views/controls/button/image_button.h"
@@ -130,7 +139,9 @@ constexpr int kAlturaJanela = 600;
 constexpr int kLarguraMenu = 200;
 constexpr int kAlturaItemMenu = 36;
 constexpr int kRaioCartao = 12;
-constexpr int kLarguraDescricao = 340;
+// Botão, seletor, campo e tecla: a mesma altura e o mesmo canto.
+constexpr int kAlturaControle = 32;
+constexpr int kRaioControle = 8;
 
 gfx::FontList Fonte(int tamanho, gfx::Font::Weight peso) {
   return gfx::FontList()
@@ -274,48 +285,42 @@ std::unique_ptr<views::Label> Titulo(std::u16string texto,
   return titulo;
 }
 
-// Descrição de várias linhas que acompanha a largura que sobra na linha. O
-// controle à direita muda de largura de uma linha pra outra, e com a altura
-// sempre a de `kLarguraDescricao` o texto ficava cortado (controles largos,
-// como os do importar) ou com sobra embaixo (interruptor).
-class TextoDeDescricao : public views::Label {
-  METADATA_HEADER(TextoDeDescricao, views::Label)
-
- public:
-  using views::Label::Label;
-
-  void OnBoundsChanged(const gfx::Rect& anteriores) override {
-    views::Label::OnBoundsChanged(anteriores);
-    if (width() > 0 && width() != largura_) {
-      largura_ = width();
-      SizeToFit(largura_);
-      PreferredSizeChanged();
-    }
-  }
-
- private:
-  int largura_ = 0;
-};
-
-BEGIN_METADATA(TextoDeDescricao)
-END_METADATA
-
-std::unique_ptr<views::Label> Descricao(std::u16string texto,
-                                        int largura = kLarguraDescricao) {
-  auto descricao = std::make_unique<TextoDeDescricao>(texto);
+// Descrição de várias linhas. A altura sai da largura que a linha dá (o Label
+// responde uma pela outra), sem tamanho fixo: medida numa largura e mostrada
+// noutra, a última linha ficava fora do cartão.
+std::unique_ptr<views::Label> Descricao(std::u16string texto) {
+  auto descricao = std::make_unique<views::Label>(texto);
   descricao->SetSubpixelRenderingEnabled(false);
   descricao->SetFontList(Fonte(12, gfx::Font::Weight::NORMAL));
   descricao->SetMultiLine(true);
   descricao->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  // A altura é a das linhas na largura fixa; esticada mais larga, o texto
-  // ocupa menos linhas e ficava centrado nela (vãos de 25 a 36 px entre o
-  // título e a descrição). No alto, o vão é sempre o mesmo. Entrelinha de
-  // 16 (a da tipografia do Chromium dava 23 na fonte de 12).
+  // Entrelinha de 16 (a da tipografia do Chromium dava 23 na fonte de 12).
   descricao->SetVerticalAlignment(gfx::ALIGN_TOP);
   descricao->SetLineHeight(16);
   descricao->SetEnabledColor(ui::kColorLabelForegroundSecondary);
-  descricao->SizeToFit(largura);
   return descricao;
+}
+
+// Faz de `linha` uma linha de cartão: título à esquerda (devolve a coluna
+// dele, onde entra a descrição) e o que vier depois à direita. Só com título,
+// 44 de altura no total.
+views::View* MontarLinha(views::View* linha,
+                         std::u16string titulo,
+                         bool com_descricao) {
+  auto* layout = linha->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kHorizontal,
+      gfx::Insets::VH(com_descricao ? 12 : 6, 16), 16));
+  layout->set_cross_axis_alignment(
+      views::BoxLayout::CrossAxisAlignment::kCenter);
+  if (!com_descricao) {
+    layout->set_minimum_cross_axis_size(kAlturaControle);
+  }
+  auto* textos = linha->AddChildView(std::make_unique<views::View>());
+  textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+  textos->AddChildView(Titulo(titulo, 14, gfx::Font::Weight::NORMAL));
+  layout->SetFlexForView(textos, 1);
+  return textos;
 }
 
 // Linha de um cartão: título (e descrição embaixo) à esquerda, o controle à
@@ -324,20 +329,10 @@ std::unique_ptr<views::View> Linha(std::u16string titulo,
                                    std::u16string descricao,
                                    std::unique_ptr<views::View> controle) {
   auto linha = std::make_unique<views::View>();
-  auto* layout = linha->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16),
-      16));
-  layout->set_cross_axis_alignment(
-      views::BoxLayout::CrossAxisAlignment::kCenter);
-  layout->set_minimum_cross_axis_size(44);
-  auto* textos = linha->AddChildView(std::make_unique<views::View>());
-  textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-  textos->AddChildView(Titulo(titulo, 14, gfx::Font::Weight::NORMAL));
+  views::View* textos = MontarLinha(linha.get(), titulo, !descricao.empty());
   if (!descricao.empty()) {
     textos->AddChildView(Descricao(descricao));
   }
-  layout->SetFlexForView(textos, 1);
   if (controle) {
     linha->AddChildView(std::move(controle));
   }
@@ -359,6 +354,18 @@ std::unique_ptr<views::View> Interruptor(
       },
       base::Unretained(ponteiro), std::move(mudou)));
   return interruptor;
+}
+
+// O interruptor de uma pref do perfil que quem usa acompanha sozinho.
+std::unique_ptr<views::View> InterruptorDaPref(Profile* perfil,
+                                               const char* pref,
+                                               std::u16string nome) {
+  return Interruptor(perfil->GetPrefs()->GetBoolean(pref), nome,
+                     base::BindRepeating(
+                         [](Profile* perfil, const char* pref, bool ligado) {
+                           perfil->GetPrefs()->SetBoolean(pref, ligado);
+                         },
+                         perfil, pref));
 }
 
 // Deslizador com o valor escrito ao lado ("90%", "150 ms").
@@ -434,6 +441,56 @@ class Deslizador : public views::View, public views::SliderListener {
 BEGIN_METADATA(Deslizador)
 END_METADATA
 
+// Seletor com a altura dos outros controles e a seta de traço do resto do
+// app no lugar do triângulo cheio do Views.
+class CaixaDeEscolha : public views::Combobox {
+  METADATA_HEADER(CaixaDeEscolha, views::Combobox)
+
+ public:
+  explicit CaixaDeEscolha(std::unique_ptr<ui::ComboboxModel> modelo)
+      : views::Combobox(std::move(modelo)) {
+    SetShouldShowArrow(false);
+  }
+
+  // views::Combobox:
+  // O lugar da seta sai da área do texto: nome comprido termina em
+  // reticências antes dela.
+  gfx::Insets GetInsets() const override {
+    return views::Combobox::GetInsets() +
+           gfx::Insets::TLBR(0, 0, 0, kSeta + kVaoDaSeta);
+  }
+
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& limites) const override {
+    // Um container de nome enorme não toma o lugar da descrição da linha.
+    return gfx::Size(
+        std::min(views::Combobox::CalculatePreferredSize(limites).width(),
+                 kLarguraMaxima),
+        kAlturaControle);
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    views::Combobox::OnPaint(canvas);
+    gfx::ScopedCanvas guardado(canvas);
+    canvas->Translate(gfx::Vector2d(width() - kSeta - kMargemDaSeta,
+                                    (height() - kSeta) / 2));
+    gfx::PaintVectorIcon(
+        canvas, vector_icons::kKeyboardArrowDownIcon, kSeta,
+        GetColorProvider()->GetColor(GetEnabledInViewsSubtree()
+                                         ? ui::kColorIconSecondary
+                                         : ui::kColorIconDisabled));
+  }
+
+ private:
+  static constexpr int kSeta = 16;
+  static constexpr int kVaoDaSeta = 2;
+  static constexpr int kMargemDaSeta = 9;
+  static constexpr int kLarguraMaxima = 280;
+};
+
+BEGIN_METADATA(CaixaDeEscolha)
+END_METADATA
+
 std::unique_ptr<views::Combobox> Escolha(
     std::vector<std::u16string> opcoes,
     size_t escolhida,
@@ -443,7 +500,7 @@ std::unique_ptr<views::Combobox> Escolha(
   for (std::u16string& opcao : opcoes) {
     itens.emplace_back(std::move(opcao));
   }
-  auto escolha = std::make_unique<views::Combobox>(
+  auto escolha = std::make_unique<CaixaDeEscolha>(
       std::make_unique<ui::SimpleComboboxModel>(std::move(itens)));
   escolha->SetSelectedIndex(escolhida);
   escolha->SetAccessibleName(nome);
@@ -460,13 +517,32 @@ std::unique_ptr<views::Combobox> Escolha(
   return escolha;
 }
 
+// O corpo dos nossos botões (o do Material é uma pílula de 40).
+void DarCorpo(views::MdTextButton* botao) {
+  botao->SetCornerRadius(kRaioControle);
+  botao->SetCustomPadding(gfx::Insets::VH(0, 14));
+  botao->SetMinSize(gfx::Size(72, kAlturaControle));
+}
+
 std::unique_ptr<views::MdTextButton> Botao(
     std::u16string texto,
     views::Button::PressedCallback callback) {
   auto botao =
       std::make_unique<views::MdTextButton>(std::move(callback), texto);
   botao->SetStyle(ui::ButtonStyle::kTonal);
+  DarCorpo(botao.get());
   return botao;
+}
+
+// Campo de uma linha, com lugar pra umas `letras` letras.
+std::unique_ptr<views::Textfield> Campo(std::u16string nome, int letras) {
+  auto campo = std::make_unique<views::Textfield>();
+  campo->SetAccessibleName(nome);
+  campo->SetDefaultWidthInChars(letras);
+  campo->SetCornerRadius(kRaioControle);
+  campo->SetPreferredSize(
+      gfx::Size(campo->GetPreferredSize().width(), kAlturaControle));
+  return campo;
 }
 
 // Uma página: título grande e as seções (título + cartão).
@@ -483,19 +559,23 @@ class Pagina : public views::View {
     rotulo->SetFontList(FonteTitulo(22));
     rotulo->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 0, 6, 0));
     if (!subtitulo.empty()) {
-      AddChildView(Descricao(subtitulo, 520))
+      AddChildView(Descricao(subtitulo))
           ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 0, 4, 0));
     }
   }
 
-  Cartao* Secao(std::u16string titulo) {
+  // `titulo_da_secao`: onde pôr o título, pra quem muda o texto dele.
+  Cartao* Secao(std::u16string titulo,
+                raw_ptr<views::Label>* titulo_da_secao = nullptr) {
     if (!titulo.empty()) {
       auto* cabecalho =
           AddChildView(Titulo(titulo, 15, gfx::Font::Weight::SEMIBOLD));
       cabecalho->SetFontList(FonteTitulo(15));
-      cabecalho->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 2)));
       cabecalho->SetProperty(views::kMarginsKey,
                              gfx::Insets::TLBR(18, 0, 8, 0));
+      if (titulo_da_secao) {
+        *titulo_da_secao = cabecalho;
+      }
     } else {
       AddChildView(std::make_unique<views::View>())
           ->SetPreferredSize(gfx::Size(0, 14));
@@ -505,8 +585,8 @@ class Pagina : public views::View {
 
   // Texto pequeno embaixo de um cartão.
   void Rodape(std::u16string texto) {
-    AddChildView(Descricao(texto, 520))
-        ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(8, 2, 0, 0));
+    AddChildView(Descricao(texto))
+        ->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(8, 0, 0, 0));
   }
 };
 
@@ -523,6 +603,44 @@ std::unique_ptr<views::View> Rolando(std::unique_ptr<views::View> pagina) {
   return rolagem;
 }
 
+// Diálogo pequeno por cima da janela, com o título na fonte dos títulos.
+class Dialogo : public views::DialogDelegate {
+ public:
+  // views::DialogDelegate:
+  // Aqui, e não depois de abrir: a altura do título entra na conta do tamanho.
+  std::unique_ptr<views::FrameView> CreateFrameView(
+      views::Widget* widget) override {
+    std::unique_ptr<views::FrameView> quadro =
+        views::DialogDelegate::CreateFrameView(widget);
+    if (auto* do_balao =
+            views::AsViewClass<views::BubbleFrameView>(quadro.get())) {
+      auto titulo = std::make_unique<views::Label>(GetWindowTitle());
+      titulo->SetFontList(FonteTitulo(18));
+      titulo->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+      titulo->SetMultiLine(true);
+      do_balao->SetTitleView(std::move(titulo));
+    }
+    return quadro;
+  }
+
+  // Cria e mostra, com os botões no corpo dos nossos (só existem depois de o
+  // diálogo ter janela, já medido com os do Material).
+  static void Abrir(std::unique_ptr<Dialogo> dialogo,
+                    BrowserWindowInterface* browser) {
+    Dialogo* aberto = dialogo.get();
+    views::Widget* widget = constrained_window::CreateBrowserModalDialogViews(
+        std::move(dialogo), JanelaDe(browser));
+    for (views::MdTextButton* botao :
+         {aberto->GetOkButton(), aberto->GetCancelButton()}) {
+      if (botao) {
+        DarCorpo(botao);
+      }
+    }
+    widget->SetSize(widget->non_client_view()->GetPreferredSize());
+    MostrarSobre(widget, browser);
+  }
+};
+
 // --- Geral -------------------------------------------------------------------
 
 // "Importar do Zen": a linha mostra o andamento e o resumo no lugar da
@@ -532,22 +650,11 @@ class LinhaDeImportar : public views::View {
 
  public:
   explicit LinhaDeImportar(Profile* perfil) : perfil_(perfil) {
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16),
-        16));
-    layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    layout->set_minimum_cross_axis_size(44);
-    auto* textos = AddChildView(std::make_unique<views::View>());
-    textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-    textos->AddChildView(
-        Titulo(u"Importar do Zen", 14, gfx::Font::Weight::NORMAL));
+    views::View* textos = MontarLinha(this, u"Importar do Zen", true);
     situacao_ = textos->AddChildView(Descricao(
         u"Containers, espaços, sites fixados e pastas, cookies de cada "
         u"container (os logins dos sites), senhas, favoritos e histórico. "
         u"Pode deixar o Zen aberto."));
-    layout->SetFlexForView(textos, 1);
     botao_ = AddChildView(Botao(
         u"Importar", base::BindRepeating(&LinhaDeImportar::Importar,
                                          base::Unretained(this))));
@@ -609,20 +716,10 @@ class LinhaDeImportarChromium : public views::View {
 
  public:
   explicit LinhaDeImportarChromium(Profile* perfil) : perfil_(perfil) {
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16),
-        16));
-    layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    layout->set_minimum_cross_axis_size(44);
-    auto* textos = AddChildView(std::make_unique<views::View>());
-    textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-    textos->AddChildView(Titulo(u"Importar do Chrome, Brave ou Vivaldi", 14,
-                                gfx::Font::Weight::NORMAL));
+    views::View* textos =
+        MontarLinha(this, u"Importar do Chrome, Brave ou Vivaldi", true);
     situacao_ = textos->AddChildView(
         Descricao(u"Procurando os navegadores deste computador…"));
-    layout->SetFlexForView(textos, 1);
     controles_ = AddChildView(std::make_unique<views::View>());
     controles_
         ->SetLayoutManager(std::make_unique<views::BoxLayout>(
@@ -719,21 +816,10 @@ class LinhaDeExportar : public views::View {
  public:
   explicit LinhaDeExportar(BrowserWindowInterface* browser)
       : browser_(browser) {
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16),
-        16));
-    layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    layout->set_minimum_cross_axis_size(44);
-    auto* textos = AddChildView(std::make_unique<views::View>());
-    textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-    textos->AddChildView(Titulo(u"Levar pra outra máquina", 14,
-                                gfx::Font::Weight::NORMAL));
+    views::View* textos = MontarLinha(this, u"Levar pra outra máquina", true);
     situacao_ = textos->AddChildView(Descricao(
         u"Espaços, sites fixados e favoritos, containers, atalhos e as opções, "
         u"num arquivo. Importar substitui os deste perfil."));
-    layout->SetFlexForView(textos, 1);
     AddChildView(Botao(u"Exportar…",
                        base::BindRepeating(&LinhaDeExportar::Exportar,
                                            base::Unretained(this))));
@@ -795,17 +881,7 @@ class LinhaDeVersao : public views::View {
   explicit LinhaDeVersao(BrowserWindowInterface* browser)
       : browser_(browser),
         perfil_(browser->GetProfile()->GetOriginalProfile()) {
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16),
-        16));
-    layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    layout->set_minimum_cross_axis_size(44);
-    auto* textos = AddChildView(std::make_unique<views::View>());
-    textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-    textos->AddChildView(
-        Titulo(u"Versão instalada", 14, gfx::Font::Weight::NORMAL));
+    views::View* textos = MontarLinha(this, u"Versão instalada", true);
     situacao_ = textos->AddChildView(Descricao(u"…"));
     notas_ = textos->AddChildView(std::make_unique<views::Link>(u"O que mudou"));
     notas_->SetFontList(Fonte(12, gfx::Font::Weight::NORMAL));
@@ -815,7 +891,6 @@ class LinhaDeVersao : public views::View {
           AbrirPagina(browser, atualizador::Agora().pagina);
         },
         browser));
-    layout->SetFlexForView(textos, 1);
     botao_ = AddChildView(Botao(
         u"Procurar agora", base::BindRepeating(&LinhaDeVersao::Apertou,
                                                base::Unretained(this))));
@@ -981,6 +1056,18 @@ std::unique_ptr<views::View> PaginaGeral(BrowserWindowInterface* browser) {
   // "Desempenho", e não "Memória" (a Memória é a busca no que você leu). No
   // Local State: a lista de recursos é montada antes das prefs do perfil.
   Cartao* memoria = pagina->Secao(u"Desempenho");
+  memoria->Adicionar(Linha(
+      u"Abrir as abas dos outros espaços só na visita",
+      u"Ao voltar com as abas de antes, só as do espaço à vista carregam; as "
+      u"outras esperam você ir até elas. Sites com notificação carregam "
+      u"sempre.",
+      Interruptor(g_browser_process->local_state()->GetBoolean(
+                      kOutrosEspacosNaVisitaPref),
+                  u"Abrir as abas dos outros espaços só na visita",
+                  base::BindRepeating([](bool ligado) {
+                    g_browser_process->local_state()->SetBoolean(
+                        kOutrosEspacosNaVisitaPref, ligado);
+                  }))));
   memoria->Adicionar(Linha(
       u"Congelar as abas dos outros espaços",
       u"Depois de 15 minutos sem uso, elas param de rodar (gastam menos "
@@ -1349,11 +1436,9 @@ class PaginaDaMemoria : public views::View, public views::TextfieldController {
                               espacos::kMemoriaConversasPref, ligado);
                         },
                         perfil_))));
-    auto campo = std::make_unique<views::Textfield>();
+    auto campo = Campo(u"Sites que ficam de fora da memória", 22);
     campo->SetText(base::UTF8ToUTF16(memoria::SitesDeFora(perfil_)));
     campo->SetPlaceholderText(u"banco.com.br, intranet.com");
-    campo->SetDefaultWidthInChars(22);
-    campo->SetAccessibleName(u"Sites que ficam de fora da memória");
     campo->SetController(this);
     sites_ = campo.get();
     fora->Adicionar(Linha(u"Sites",
@@ -1573,26 +1658,19 @@ std::unique_ptr<views::View> PaginaAparencia(BrowserWindowInterface* browser) {
 
   // O mesmo do "Personalizar" no canto da nova aba (inicio.cc).
   Cartao* nova_aba = pagina->Secao(u"Nova aba");
-  nova_aba->Adicionar(Linha(
-      u"Hora", std::u16string(),
-      Interruptor(perfil->GetPrefs()->GetBoolean(espacos::kInicioHoraPref),
-                  u"Hora na nova aba",
-                  base::BindRepeating(
-                      [](Profile* perfil, bool ligado) {
-                        perfil->GetPrefs()->SetBoolean(
-                            espacos::kInicioHoraPref, ligado);
-                      },
-                      perfil))));
-  nova_aba->Adicionar(Linha(
-      u"Data", std::u16string(),
-      Interruptor(perfil->GetPrefs()->GetBoolean(espacos::kInicioDataPref),
-                  u"Data na nova aba",
-                  base::BindRepeating(
-                      [](Profile* perfil, bool ligado) {
-                        perfil->GetPrefs()->SetBoolean(
-                            espacos::kInicioDataPref, ligado);
-                      },
-                      perfil))));
+  nova_aba->Adicionar(
+      Linha(u"Hora", std::u16string(),
+            InterruptorDaPref(perfil, espacos::kInicioHoraPref,
+                              u"Hora na nova aba")));
+  nova_aba->Adicionar(
+      Linha(u"Data", std::u16string(),
+            InterruptorDaPref(perfil, espacos::kInicioDataPref,
+                              u"Data na nova aba")));
+  nova_aba->Adicionar(
+      Linha(u"Continuar de onde parou",
+            u"As últimas abas que você fechou neste espaço.",
+            InterruptorDaPref(perfil, espacos::kInicioContinuarPref,
+                              u"Continuar de onde parou na nova aba")));
   nova_aba->Adicionar(Linha(
       u"Atalhos",
       u"Os sites que você mais visita, uma lista sua (adicione pelo + na "
@@ -1607,6 +1685,12 @@ std::unique_ptr<views::View> PaginaAparencia(BrowserWindowInterface* browser) {
                         static_cast<inicio::Atalhos>(escolha));
                   },
                   perfil))));
+  nova_aba->Adicionar(
+      Linha(u"Contagem do bloqueador",
+            u"Quantos anúncios e rastreadores já foram barrados, no pé da "
+            u"página.",
+            InterruptorDaPref(perfil, espacos::kInicioContagemPref,
+                              u"Contagem do bloqueador na nova aba")));
 
   pagina->Rodape(u"A cor de cada espaço (que tinge a janela) fica em Espaços.");
   return pagina;
@@ -1696,6 +1780,14 @@ std::unique_ptr<views::View> PaginaLateral(BrowserWindowInterface* browser) {
                             espacos::kQuadroDeFavoritosPref, ligado);
                       },
                       perfil))));
+
+  Cartao* trocar = pagina->Secao(u"Trocar de aba");
+  trocar->Adicionar(
+      Linha(u"Ctrl+Tab com miniaturas",
+            u"Com o Ctrl apertado, as abas do espaço por ordem de uso; soltar "
+            u"vai pra escolhida.",
+            InterruptorDaPref(perfil, espacos::kAlternadorPref,
+                              u"Ctrl+Tab com miniaturas")));
   return pagina;
 }
 
@@ -1723,45 +1815,56 @@ size_t IndiceDoContainer(const std::vector<containers::Container>& lista,
   return 0;
 }
 
-// Bolinha da cor do espaço (20, como a lista de perfis do Dia).
+// Bolinha da cor do espaço, do tamanho das dos containers.
 class BolinhaDoEspaco : public views::View {
   METADATA_HEADER(BolinhaDoEspaco, views::View)
 
  public:
   explicit BolinhaDoEspaco(std::string cor) : cor_(std::move(cor)) {
-    SetPreferredSize(gfx::Size(20, 20));
+    SetPreferredSize(gfx::Size(kDiametro, kDiametro));
     SetCanProcessEventsWithinSubtree(false);
   }
 
+  // O anel da cor que some no fundo depende do tema.
+  void OnThemeChanged() override {
+    views::View::OnThemeChanged();
+    SchedulePaint();
+  }
+
   void OnPaint(gfx::Canvas* canvas) override {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(containers::Cor(cor_));
-    canvas->DrawCircle(gfx::PointF(10, 10), 10, flags);
+    containers::PintarBolinha(
+        canvas, gfx::PointF(width() / 2.0f, height() / 2.0f), kDiametro / 2.0f,
+        containers::Cor(cor_),
+        GetColorProvider()->GetColor(ui::kColorDialogBackground));
   }
 
  private:
+  static constexpr int kDiametro = 14;
+
   std::string cor_;
 };
 
 BEGIN_METADATA(BolinhaDoEspaco)
 END_METADATA
 
-// Linha clicável da lista de espaços (abre o detalhe).
+// Linha clicável da lista de espaços (abre o detalhe). `primeira` e `ultima`
+// dizem onde ela encosta nos cantos do cartão.
 class LinhaDoEspaco : public views::Button {
   METADATA_HEADER(LinhaDoEspaco, views::Button)
 
  public:
   LinhaDoEspaco(const espacos::Espaco& espaco,
                 std::u16string container,
+                bool primeira,
+                bool ultima,
                 PressedCallback callback)
       : views::Button(std::move(callback)) {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(12, 16),
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(8, 16),
         12));
     layout->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kCenter);
-    layout->set_minimum_cross_axis_size(44);
+    layout->set_minimum_cross_axis_size(28);
     AddChildView(std::make_unique<BolinhaDoEspaco>(espaco.cor));
     std::u16string nome = base::UTF8ToUTF16(espaco.nome);
     if (!espaco.icone.empty()) {
@@ -1781,6 +1884,19 @@ class LinhaDoEspaco : public views::Button {
     GetViewAccessibility().SetName(base::UTF8ToUTF16(espaco.nome));
     views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::ON);
     views::InkDrop::Get(this)->SetBaseColor(ui::kColorSysOnSurface);
+    // O realce da lateral e dos menus: o do Material, mais forte, acendia a
+    // linha como se fosse a escolhida.
+    views::InkDrop::Get(this)->SetHighlightOpacity(0.045f);
+    views::InkDrop::Get(this)->SetVisibleOpacity(0.08f);
+    // Por dentro do contorno do cartão e com os cantos dele: reto, o realce
+    // da primeira e da última linha passava por cima da curva.
+    constexpr int kCanto = kRaioCartao - 1;
+    views::HighlightPathGenerator::Install(
+        this, std::make_unique<views::RoundRectHighlightPathGenerator>(
+                  gfx::Insets::TLBR(primeira ? 1 : 0, 1, ultima ? 1 : 0, 1),
+                  gfx::RoundedCornersF(
+                      primeira ? kCanto : 0, primeira ? kCanto : 0,
+                      ultima ? kCanto : 0, ultima ? kCanto : 0)));
   }
 };
 
@@ -1813,7 +1929,17 @@ class PaginaDeEspacos : public views::View,
       return;
     }
     if (sender == nome_) {
-      espaco->nome = base::UTF16ToUTF8(new_contents);
+      // Apagado pra escrever outro: o espaço fica com o nome de antes até ter
+      // um novo (sem nome, ele sumia da lista e dos menus).
+      const std::u16string nome(
+          base::TrimWhitespace(new_contents, base::TRIM_ALL));
+      if (nome.empty()) {
+        return;
+      }
+      espaco->nome = base::UTF16ToUTF8(nome);
+      if (nome_no_alto_) {
+        nome_no_alto_->SetText(nome);
+      }
     } else if (sender == icone_) {
       espaco->icone = base::UTF16ToUTF8(new_contents);
     } else {
@@ -1855,9 +1981,15 @@ class PaginaDeEspacos : public views::View,
                                   weak_factory_.GetWeakPtr(), std::move(id)));
   }
 
-  void Trocar(std::unique_ptr<views::View> conteudo) {
+  // Os campos são da página que vai sair. Antes de montar a nova, e não na
+  // troca: lá os ponteiros já são os dela, e o que se digitava não era gravado.
+  void EsquecerCampos() {
     nome_ = nullptr;
     icone_ = nullptr;
+    nome_no_alto_ = nullptr;
+  }
+
+  void Trocar(std::unique_ptr<views::View> conteudo) {
     RemoveAllChildViews();
     AddChildView(Rolando(std::move(conteudo)));
     InvalidateLayout();
@@ -1865,22 +1997,21 @@ class PaginaDeEspacos : public views::View,
   }
 
   void Lista() {
+    EsquecerCampos();
     aberto_.clear();
     auto pagina = std::make_unique<Pagina>(
         u"Espaços",
         u"Cada espaço tem as próprias abas, fixados e favoritos, e um "
-        u"container (cookies e logins separados). Troque com Ctrl+Alt+setas, "
-        u"pelas bolinhas no pé da lateral ou com os botões laterais do mouse "
-        u"em cima dela.");
+        u"container (cookies e logins separados). Troque com Ctrl+Alt+←/→, "
+        u"pelas bolinhas ou com Alt e os botões de voltar e avançar do mouse. "
+        u"Sobre a lateral, os botões funcionam sem Alt.");
     Cartao* lista = pagina->Secao(std::u16string());
     const std::vector<containers::Container> todos_containers =
         containers::GetAll(perfil_);
-    for (const espacos::Espaco& espaco : espacos::Todos(perfil_)) {
-      // O temporário (o do Claude) é de uma janela e some sozinho: não se
-      // edita nem se exclui daqui.
-      if (espaco.temporario) {
-        continue;
-      }
+    // Sem os temporários (o do Claude): são de uma janela e somem sozinhos.
+    const std::vector<espacos::Espaco> todos = DaPessoa();
+    for (size_t i = 0; i < todos.size(); ++i) {
+      const espacos::Espaco& espaco = todos[i];
       std::u16string container = u"Sem container";
       for (const containers::Container& c : todos_containers) {
         if (c.id == espaco.container) {
@@ -1888,7 +2019,8 @@ class PaginaDeEspacos : public views::View,
         }
       }
       lista->Adicionar(std::make_unique<LinhaDoEspaco>(
-          espaco, container,
+          espaco, container, /*primeira=*/i == 0,
+          /*ultima=*/i + 1 == todos.size(),
           base::BindRepeating(&PaginaDeEspacos::DetalheDepois,
                               base::Unretained(this), espaco.id)));
     }
@@ -1909,6 +2041,7 @@ class PaginaDeEspacos : public views::View,
       Lista();
       return;
     }
+    EsquecerCampos();
     aberto_ = id;
     containers_ = containers::GetAll(perfil_);
     auto pagina = std::make_unique<Pagina>(u"Espaços");
@@ -1922,23 +2055,24 @@ class PaginaDeEspacos : public views::View,
         ui::ImageModel::FromVectorIcon(vector_icons::kArrowBackIcon,
                                        ui::kColorIconSecondary, 16));
     voltar->SetEnabledTextColors(ui::kColorLabelForegroundSecondary);
+    voltar->SetTextSubpixelRenderingEnabled(false);
     voltar->SetProperty(views::kCrossAxisAlignmentKey,
                         views::LayoutAlignment::kStart);
 
-    Cartao* dados = pagina->Secao(base::UTF8ToUTF16(espaco->nome));
-    auto nome = std::make_unique<views::Textfield>();
+    Cartao* dados =
+        pagina->Secao(base::UTF8ToUTF16(espaco->nome), &nome_no_alto_);
+    auto nome = Campo(u"Nome do espaço", 18);
     nome->SetText(base::UTF8ToUTF16(espaco->nome));
-    nome->SetDefaultWidthInChars(18);
-    nome->SetAccessibleName(u"Nome do espaço");
     nome->set_controller(this);
     nome_ = nome.get();
     dados->Adicionar(Linha(u"Nome", std::u16string(), std::move(nome)));
 
-    auto icone = std::make_unique<views::Textfield>();
+    auto icone = Campo(u"Emoji do espaço", 3);
     icone->SetText(base::UTF8ToUTF16(espaco->icone));
     icone->SetPlaceholderText(u"＋");
-    icone->SetDefaultWidthInChars(3);
-    icone->SetAccessibleName(u"Emoji do espaço");
+    icone->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+    // O texto de exemplo tem alinhamento próprio.
+    icone->set_placeholder_text_draw_flags(gfx::Canvas::TEXT_ALIGN_CENTER);
     icone->set_controller(this);
     icone_ = icone.get();
     dados->Adicionar(Linha(u"Emoji",
@@ -1947,7 +2081,7 @@ class PaginaDeEspacos : public views::View,
                            std::move(icone)));
 
     auto container =
-        std::make_unique<views::Combobox>(ModeloDeContainers(containers_));
+        std::make_unique<CaixaDeEscolha>(ModeloDeContainers(containers_));
     container->SetSelectedIndex(
         IndiceDoContainer(containers_, espaco->container));
     container->SetAccessibleName(u"Container do espaço");
@@ -1964,7 +2098,7 @@ class PaginaDeEspacos : public views::View,
     auto seletor = seletor_de_cor::Criar(
         espaco->cor, base::BindRepeating(&PaginaDeEspacos::TrocarCor,
                                          base::Unretained(this)));
-    seletor->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(14, 14)));
+    seletor->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(12, 16)));
     cor->Adicionar(std::move(seletor));
 
     // Na ordem da lista acima, sem os temporários (o do Claude), que ela
@@ -1996,10 +2130,9 @@ class PaginaDeEspacos : public views::View,
     perigo->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal));
     perigo->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(16, 0, 0, 0));
-    auto excluir = std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&PaginaDeEspacos::Excluir, base::Unretained(this),
-                            id),
-        u"Excluir espaço…");
+    auto excluir = Botao(
+        u"Excluir espaço…", base::BindRepeating(&PaginaDeEspacos::Excluir,
+                                                base::Unretained(this), id));
     excluir->SetEnabledTextColors(ui::kColorSysError);
     // Um vermelho leve, sem o contorno (que era azul).
     excluir->SetBgColorOverride(ui::kColorSysErrorContainer);
@@ -2071,7 +2204,7 @@ class PaginaDeEspacos : public views::View,
     if (!espaco) {
       return;
     }
-    auto dialogo = std::make_unique<views::DialogDelegate>();
+    auto dialogo = std::make_unique<Dialogo>();
     dialogo->SetTitle(u"Excluir o espaço “" +
                       base::UTF8ToUTF16(espaco->nome) + u"”?");
     dialogo->SetModalType(ui::mojom::ModalType::kWindow);
@@ -2084,14 +2217,13 @@ class PaginaDeEspacos : public views::View,
         u"fixados e pastas dele são apagados. O container continua.");
     aviso->SetMultiLine(true);
     aviso->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    aviso->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(4, 20, 8, 20)));
+    aviso->SetBorder(
+        views::CreateEmptyBorder(gfx::Insets::TLBR(12, 20, 12, 20)));
     dialogo->SetContentsView(std::move(aviso));
     dialogo->SetAcceptCallback(base::BindOnce(
         [](Profile* perfil, std::string id) { espacos::Excluir(perfil, id); },
         perfil_.get(), id));
-    MostrarSobre(constrained_window::CreateBrowserModalDialogViews(
-                     std::move(dialogo), JanelaDe(browser_)),
-                 browser_);
+    Dialogo::Abrir(std::move(dialogo), browser_);
   }
 
   raw_ptr<BrowserWindowInterface> browser_;
@@ -2101,6 +2233,8 @@ class PaginaDeEspacos : public views::View,
   std::vector<containers::Container> containers_;
   raw_ptr<views::Textfield> nome_ = nullptr;
   raw_ptr<views::Textfield> icone_ = nullptr;
+  // O nome do espaço em cima do cartão, que acompanha o campo.
+  raw_ptr<views::Label> nome_no_alto_ = nullptr;
   bool gravando_ = false;
   base::WeakPtrFactory<PaginaDeEspacos> weak_factory_{this};
 };
@@ -2163,7 +2297,7 @@ class ContainersDosApps : public views::View {
             ->SetColorId(ui::kColorSeparator);
       }
       auto escolha =
-          std::make_unique<views::Combobox>(ModeloDeContainers(containers_));
+          std::make_unique<CaixaDeEscolha>(ModeloDeContainers(containers_));
       escolha->SetSelectedIndex(IndiceDoContainer(
           containers_,
           containers::ContainerDoApp(perfil_, app.id).value_or(std::string())));
@@ -2235,9 +2369,8 @@ std::unique_ptr<views::View> PaginaContainers(BrowserWindowInterface* browser) {
   Cartao* do_claude = pagina->Secao(u"Claude");
   do_claude->Adicionar(Linha(
       u"Container do Claude",
-      u"Onde a extensão do Claude abre abas, e com os logins de qual "
-      u"container. Também dá pra trocar no cartão dele, no pé da lateral, "
-      u"enquanto ele estiver usando o navegador.",
+      u"Em qual container a extensão do Claude abre abas. Dá pra trocar "
+      u"também no cartão dele, no pé da lateral.",
       Escolha(std::move(opcoes), escolhida, u"Container do Claude",
               base::BindRepeating(
                   [](Profile* perfil,
@@ -2265,16 +2398,23 @@ class BotaoDeAtalho : public views::LabelButton {
         acao_(std::move(acao)),
         mudou_(std::move(mudou)) {
     SetFocusBehavior(FocusBehavior::ALWAYS);
-    SetMinSize(gfx::Size(124, 28));
+    SetMinSize(gfx::Size(124, kAlturaControle));
     SetHorizontalAlignment(gfx::ALIGN_CENTER);
     // Cara de tecla: um chip arredondado.
     // A mesma cor dos botões: no cartão, a "superfície variante" sumia.
     SetBackground(views::CreateRoundedRectBackground(
-        ui::kColorButtonBackgroundTonal, 6));
+        ui::kColorButtonBackgroundTonal, kRaioControle));
     views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::ON);
     views::InkDrop::Get(this)->SetBaseColor(ui::kColorSysOnSurface);
-    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(), 6);
+    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
+                                                  kRaioControle);
     Mostrar();
+  }
+
+  // Capturando, toda tecla vem pro OnKeyPressed: sem isto os aceleradores da
+  // janela pegavam antes o Esc (fechava as Configurações), o Tab e o Ctrl+W.
+  bool SkipDefaultKeyEventProcessing(const ui::KeyEvent& event) override {
+    return capturando_;
   }
 
   bool OnKeyPressed(const ui::KeyEvent& event) override {
@@ -2361,8 +2501,9 @@ std::unique_ptr<views::View> Tecla(std::u16string texto) {
   tecla->SetHorizontalAlignment(gfx::ALIGN_CENTER);
   tecla->SetEnabledColor(ui::kColorLabelForegroundSecondary);
   tecla->SetBackground(
-      views::CreateRoundedRectBackground(ui::kColorSysSurfaceVariant, 6));
-  tecla->SetPreferredSize(gfx::Size(124, 28));
+      views::CreateRoundedRectBackground(ui::kColorSysSurfaceVariant,
+                                         kRaioControle));
+  tecla->SetPreferredSize(gfx::Size(124, kAlturaControle));
   return tecla;
 }
 
@@ -2394,8 +2535,9 @@ class PaginaDeAtalhos : public views::View {
     Cartao* chromium = pagina->Secao(u"Do Chromium");
     chromium->Adicionar(Linha(
         u"Ctrl+Tab na ordem de uso",
-        u"Ctrl+Tab volta pra aba usada por último, e de novo pra anterior; "
-        u"desligado, vai pra aba de baixo na lateral.",
+        u"Volta pra aba usada por último, e de novo pra anterior; desligado, "
+        u"vai pra aba de baixo na lateral. Só vale sem as miniaturas do "
+        u"Ctrl+Tab (em Lateral).",
         Interruptor(perfil_->GetPrefs()->GetBoolean(prefs::kCtrlTabMru),
                     u"Ctrl+Tab na ordem de uso",
                     base::BindRepeating(
@@ -2552,7 +2694,8 @@ class ItemDoMenu : public views::Button {
           escolhido_ ? (escuro ? 0x16 : 0x0D) : (escuro ? 0x0C : 0x08);
       flags.setColor(escuro ? SkColorSetA(SK_ColorWHITE, alfa)
                             : SkColorSetA(SK_ColorBLACK, alfa));
-      canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()), 6, flags);
+      canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()), kRaioControle,
+                            flags);
     }
     if (escolhido_) {
       flags.setColor(GetColorProvider()->GetColor(ui::kColorAccent));
@@ -2594,7 +2737,7 @@ class JanelaDeConfiguracoes : public views::View, public views::ViewObserver {
     const Entrada entradas[] = {
         {raw_ref(vector_icons::kSettingsIcon), u"Geral"},
         {raw_ref(icones_menu::kShieldCheckIcon), u"Privacidade"},
-        {raw_ref(icones_menu::kTextSearchIcon), u"Memória"},
+        {raw_ref(icones_menu::kBookTextIcon), u"Memória"},
         {raw_ref(kBrushFilledIcon), u"Aparência"},
         {raw_ref(kViewListIcon), u"Lateral"},
         {raw_ref(kGridViewIcon), u"Espaços"},
@@ -2703,9 +2846,8 @@ class JanelaDeConfiguracoes : public views::View, public views::ViewObserver {
     if (LinhaDeExportar* linha = AcharLinhaDeExportar(conteudo_)) {
       linha->Escrever(frase);
     }
-    // Rola até ela depois de o layout assentar: as descrições acertam a
-    // altura pela largura de verdade (TextoDeDescricao) em mais de uma
-    // passada, e rolando na hora a frase ficava cortada embaixo.
+    // Rola até ela depois do layout da página nova: antes disso a linha
+    // ainda não tem lugar.
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
         FROM_HERE,
         base::BindOnce(&JanelaDeConfiguracoes::MostrarLinhaDeExportar,
@@ -2715,7 +2857,13 @@ class JanelaDeConfiguracoes : public views::View, public views::ViewObserver {
 
   void MostrarLinhaDeExportar() {
     if (LinhaDeExportar* linha = AcharLinhaDeExportar(conteudo_)) {
-      linha->ScrollViewToVisible();
+      if (views::Widget* widget = GetWidget()) {
+        widget->LayoutRootViewIfNecessary();
+      }
+      // Com folga: rente à borda, a frase saía cortada.
+      gfx::Rect area = linha->GetLocalBounds();
+      area.Outset(24);
+      linha->ScrollRectToVisible(area);
     }
   }
 
@@ -2759,10 +2907,34 @@ void RefazerDepoisDeImportar(views::View* de_dentro, std::u16string frase) {
   }
 }
 
-class EditorDeEspaco : public views::DialogDelegate {
+// Os campos de um diálogo com no máximo `altura_maxima`, pra ele caber numa
+// janela baixa: o que passa rola. A folga até os botões fica fora da rolagem.
+std::unique_ptr<views::View> ComRolagem(std::unique_ptr<views::View> conteudo,
+                                        int altura_maxima) {
+  auto rolagem = std::make_unique<views::ScrollView>();
+  rolagem->SetBackgroundColor(std::nullopt);
+  rolagem->SetHorizontalScrollBarMode(
+      views::ScrollView::ScrollBarMode::kDisabled);
+  rolagem->SetDrawOverflowIndicator(false);
+  rolagem->SetContents(std::move(conteudo));
+  rolagem->ClipHeightTo(0, altura_maxima);
+  rolagem->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(0, 0, 12, 0)));
+  return rolagem;
+}
+
+// A altura que sobra pros campos na janela: fora o título, os botões e a folga
+// até as bordas.
+int AlturaDosCampos(BrowserWindowInterface* browser) {
+  constexpr int kForaDosCampos = 190;
+  const BrowserView* janela = BrowserView::GetBrowserViewForBrowser(browser);
+  return std::max(160, (janela ? janela->height() : 800) - kForaDosCampos);
+}
+
+class EditorDeEspaco : public Dialogo {
  public:
   EditorDeEspaco(Profile* perfil,
                  std::string espaco,
+                 int altura_maxima,
                  base::OnceCallback<void(const std::string&)> pronto)
       : perfil_(perfil),
         id_(std::move(espaco)),
@@ -2783,22 +2955,17 @@ class EditorDeEspaco : public views::DialogDelegate {
     auto conteudo = std::make_unique<views::View>();
     conteudo->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical,
-        gfx::Insets::TLBR(4, 20, 8, 20), 12));
+        gfx::Insets::TLBR(12, 20, 0, 20), 16));
 
     auto* linha_nome = conteudo->AddChildView(std::make_unique<views::View>());
     auto* layout_nome =
         linha_nome->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
-    layout_nome->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    icone_ = linha_nome->AddChildView(std::make_unique<views::Textfield>());
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(),
+            kVaoDoCampo));
+    icone_ = linha_nome->AddChildView(Campo(u"Emoji do espaço", 2));
     icone_->SetPlaceholderText(u"＋");
-    icone_->SetDefaultWidthInChars(2);
-    icone_->SetAccessibleName(u"Emoji do espaço");
-    nome_ = linha_nome->AddChildView(std::make_unique<views::Textfield>());
+    nome_ = linha_nome->AddChildView(Campo(u"Nome do espaço", 24));
     nome_->SetPlaceholderText(u"Nome do espaço (ex.: Trabalho)");
-    nome_->SetDefaultWidthInChars(24);
-    nome_->SetAccessibleName(u"Nome do espaço");
     layout_nome->SetFlexForView(nome_, 1);
 
     conteudo->AddChildView(seletor_de_cor::Criar(
@@ -2809,39 +2976,18 @@ class EditorDeEspaco : public views::DialogDelegate {
                   base::Unretained(this))));
 
     containers_ = containers::GetAll(perfil_);
-    auto* linha_container =
-        conteudo->AddChildView(std::make_unique<views::View>());
-    auto* layout_container =
-        linha_container->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
-    layout_container->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    linha_container->AddChildView(
-        std::make_unique<views::Label>(u"Container"));
-    container_ = linha_container->AddChildView(
-        std::make_unique<views::Combobox>(ModeloDeContainers(containers_)));
-    container_->SetAccessibleName(u"Container do espaço");
-    conteudo->AddChildView(Descricao(
+    container_ = Bloco(
+        conteudo.get(), u"Container",
+        std::make_unique<CaixaDeEscolha>(ModeloDeContainers(containers_)),
         u"As abas novas do espaço abrem no container: os sites ficam logados "
-        u"só nele.",
-        380));
+        u"só nele.");
+    container_->SetAccessibleName(u"Container do espaço");
 
     // Rotas: links desses sites vindos de fora abrem aqui (rotas.h).
-    auto* linha_sites = conteudo->AddChildView(std::make_unique<views::View>());
-    auto* layout_sites =
-        linha_sites->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
-    layout_sites->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    linha_sites->AddChildView(std::make_unique<views::Label>(u"Sites"));
-    sites_ = linha_sites->AddChildView(std::make_unique<views::Textfield>());
+    sites_ = Bloco(conteudo.get(), u"Sites", Campo(u"Sites deste espaço", 24),
+                   u"Links desses sites vindos de outros apps (Discord, Slack, "
+                   u"o terminal) abrem neste espaço.");
     sites_->SetPlaceholderText(u"github.com, figma.com");
-    sites_->SetAccessibleName(u"Sites deste espaço");
-    layout_sites->SetFlexForView(sites_, 1);
-    conteudo->AddChildView(Descricao(
-        u"Links desses sites vindos de outros apps (Discord, Slack, o "
-        u"terminal) abrem neste espaço.",
-        380));
 
     if (atual) {
       icone_->SetText(base::UTF8ToUTF16(atual->icone));
@@ -2853,14 +2999,54 @@ class EditorDeEspaco : public views::DialogDelegate {
       container_->SetSelectedIndex(0);
     }
     SetInitiallyFocusedView(nome_);
-    SetContentsView(std::move(conteudo));
+    SetContentsView(ComRolagem(std::move(conteudo), altura_maxima));
   }
 
  private:
+  static constexpr int kLarguraDoRotulo = 72;
+  static constexpr int kVaoDoCampo = 8;
+
+  // Rótulo e campo lado a lado e a explicação embaixo do campo. Todo rótulo
+  // tem a mesma largura: os campos começam na mesma coluna.
+  template <typename T>
+  static T* Bloco(views::View* conteudo,
+                  std::u16string rotulo,
+                  std::unique_ptr<T> campo,
+                  std::u16string explicacao) {
+    auto* bloco = conteudo->AddChildView(std::make_unique<views::View>());
+    bloco->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 6));
+    auto* linha = bloco->AddChildView(std::make_unique<views::View>());
+    auto* layout = linha->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(),
+        kVaoDoCampo));
+    layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    linha->AddChildView(Titulo(rotulo, 13, gfx::Font::Weight::NORMAL))
+        ->SetPreferredSize(gfx::Size(kLarguraDoRotulo, 20));
+    T* ponteiro = linha->AddChildView(std::move(campo));
+    layout->SetFlexForView(ponteiro, 1);
+    bloco->AddChildView(Descricao(explicacao))
+        ->SetProperty(
+            views::kMarginsKey,
+            gfx::Insets::TLBR(0, kLarguraDoRotulo + kVaoDoCampo, 0, 0));
+    return ponteiro;
+  }
+
   void Confirmar() {
-    std::string nome = base::UTF16ToUTF8(nome_->GetText());
+    std::string nome = base::UTF16ToUTF8(
+        base::TrimWhitespace(nome_->GetText(), base::TRIM_ALL));
     if (nome.empty()) {
       nome = "Espaço";
+    }
+    // Nome repetido ganha número: dois "Trabalho" na faixa não se distinguem.
+    if (id_.empty()) {
+      const std::vector<espacos::Espaco> todos = espacos::Todos(perfil_);
+      const std::string raiz = nome;
+      for (int i = 2;
+           std::ranges::contains(todos, nome, &espacos::Espaco::nome); ++i) {
+        nome = raiz + " " + base::NumberToString(i);
+      }
     }
     const std::optional<size_t> escolhido = container_->GetSelectedIndex();
     const std::string container = escolhido && *escolhido > 0
@@ -2902,15 +3088,32 @@ class EditorDeEspaco : public views::DialogDelegate {
   raw_ptr<views::Textfield> sites_ = nullptr;
 };
 
-// "Estilo deste site…": o modo escuro automático e um CSS próprio, só no
-// site da aba (estilos.h).
-class EditorDeEstilo : public views::DialogDelegate {
+// "Estilo deste site…": o modo escuro automático, um CSS próprio e o que a
+// pessoa apagou da página (apagador.h), só no site da aba (estilos.h). Tudo
+// vale ao salvar.
+// Sem texto sobrando pra rolar, a roda é do diálogo.
+class CampoDeCss : public views::Textarea {
+  METADATA_HEADER(CampoDeCss, views::Textarea)
+
  public:
-  explicit EditorDeEstilo(content::WebContents* aba)
+  bool OnMouseWheel(const ui::MouseWheelEvent& evento) override {
+    const int antes = GetRenderText()->GetUpdatedDisplayOffset().y();
+    views::Textarea::OnMouseWheel(evento);
+    return GetRenderText()->GetUpdatedDisplayOffset().y() != antes;
+  }
+};
+
+BEGIN_METADATA(CampoDeCss)
+END_METADATA
+
+class EditorDeEstilo : public Dialogo {
+ public:
+  EditorDeEstilo(content::WebContents* aba, int altura_maxima)
       : aba_(aba->GetWeakPtr()),
         perfil_(Profile::FromBrowserContext(aba->GetBrowserContext())),
-        chave_(estilos::Chave(aba->GetLastCommittedURL())) {
-    const GURL url = aba->GetLastCommittedURL();
+        url_(aba->GetLastCommittedURL()),
+        chave_(estilos::Chave(url_)),
+        apagados_(estilos::Apagados(perfil_, url_)) {
     SetTitle(u"Estilo de " + base::UTF8ToUTF16(chave_));
     SetModalType(ui::mojom::ModalType::kWindow);
     SetShowCloseButton(true);
@@ -2923,36 +3126,181 @@ class EditorDeEstilo : public views::DialogDelegate {
     auto conteudo = std::make_unique<views::View>();
     conteudo->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical,
-        gfx::Insets::TLBR(4, 20, 8, 20), 8));
-    escuro_ = conteudo->AddChildView(
+        gfx::Insets::TLBR(12, 20, 0, 20), 16));
+
+    views::View* escuro = Bloco(conteudo.get());
+    escuro_ = escuro->AddChildView(
         std::make_unique<views::Checkbox>(u"Modo escuro neste site"));
-    escuro_->SetChecked(estilos::EscuroNoSite(perfil_, url));
-    conteudo->AddChildView(Descricao(
-        u"O escuro automático do navegador, pra quem não tem tema escuro.",
-        440));
-    auto* rotulo = conteudo->AddChildView(
+    // Dentro da rolagem do diálogo a camada não é opaca.
+    escuro_->SetTextSubpixelRenderingEnabled(false);
+    escuro_->SetChecked(estilos::EscuroNoSite(perfil_, url_));
+    escuro->AddChildView(Descricao(
+        u"O escuro automático do navegador, pra quem não tem tema escuro."));
+
+    views::View* css = Bloco(conteudo.get());
+    css->AddChildView(
         Titulo(u"CSS deste site", 13, gfx::Font::Weight::MEDIUM));
-    rotulo->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(8, 0, 0, 0)));
-    css_ = conteudo->AddChildView(std::make_unique<views::Textarea>());
-    css_->SetText(base::UTF8ToUTF16(estilos::CssDoSite(perfil_, url)));
+    css_ = css->AddChildView(std::make_unique<CampoDeCss>());
+    css_->SetText(base::UTF8ToUTF16(estilos::CssDoSite(perfil_, url_)));
     css_->SetPlaceholderText(u"body { font-size: 18px; }");
-    css_->SetFontList(gfx::FontList({"monospace"}, gfx::Font::NORMAL, 12,
-                                    gfx::Font::Weight::NORMAL));
+    css_->SetFontList(FonteDeCodigo());
+    css_->SetCornerRadius(kRaioControle);
     css_->SetPreferredSize(gfx::Size(440, 160));
     css_->GetViewAccessibility().SetName(u"CSS deste site");
-    conteudo->AddChildView(Descricao(
-        u"Vale em todas as páginas do site, por cima do CSS dele.", 440));
+    css->AddChildView(
+        Descricao(u"Vale em todas as páginas do site, por cima do CSS dele."));
+
+    lista_ = Bloco(conteudo.get());
+    MontarApagados();
     SetInitiallyFocusedView(css_);
-    SetContentsView(std::move(conteudo));
+    SetContentsView(ComRolagem(std::move(conteudo), altura_maxima));
   }
 
  private:
+  static constexpr int kAlturaDoApagado = 28;
+
+  static gfx::FontList FonteDeCodigo() {
+    return gfx::FontList({"monospace"}, gfx::Font::NORMAL, 12,
+                         gfx::Font::Weight::NORMAL);
+  }
+
+  static views::View* Bloco(views::View* conteudo) {
+    auto* bloco = conteudo->AddChildView(std::make_unique<views::View>());
+    bloco->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 6));
+    return bloco;
+  }
+
+  // Sem o que o apagador (apagador_js.h) põe em volta por conta própria: o
+  // ":is(…,#_#_#_)" que dá força e os ":not(…)" que protegem o conteúdo.
+  static std::string SeletorCurto(std::string_view seletor) {
+    if (seletor == estilos::kSoltarRolagem ||
+        seletor == estilos::kSoltarRolagemFixa) {
+      return "Trava da rolagem";
+    }
+    if (const auto dentro = base::RemovePrefix(seletor, ":is(")) {
+      seletor = base::RemoveSuffix(*dentro, ",#_#_#_)").value_or(seletor);
+    }
+    return std::string(seletor.substr(0, seletor.find(":not(")));
+  }
+
+  // Sem nada apagado, o bloco nem aparece.
+  void MontarApagados() {
+    rolagem_ = nullptr;
+    lista_->RemoveAllChildViews();
+    lista_->SetVisible(!apagados_.empty());
+    if (apagados_.empty()) {
+      return;
+    }
+    auto* cabecalho = lista_->AddChildView(std::make_unique<views::View>());
+    auto* layout = cabecalho->SetLayoutManager(
+        std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+    layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    auto* rotulo = cabecalho->AddChildView(
+        Titulo(u"Apagados", 13, gfx::Font::Weight::MEDIUM));
+    layout->SetFlexForView(rotulo, 1);
+    cabecalho->AddChildView(
+        Botao(u"Restaurar tudo",
+              base::BindRepeating(&EditorDeEstilo::RestaurarDepois,
+                                  weak_factory_.GetWeakPtr(), std::nullopt)));
+
+    auto linhas = std::make_unique<views::View>();
+    // Folga à direita: a barra de rolagem não passa por cima dos botões.
+    linhas->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical,
+        gfx::Insets::TLBR(0, 0, 0, 10)));
+    // O último apagado em primeiro: é o que se costuma querer de volta.
+    for (const std::string& seletor : base::Reversed(apagados_)) {
+      const std::u16string texto = base::UTF8ToUTF16(SeletorCurto(seletor));
+      auto* linha = linhas->AddChildView(std::make_unique<views::View>());
+      auto* da_linha = linha->SetLayoutManager(
+          std::make_unique<views::BoxLayout>(
+              views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+      da_linha->set_cross_axis_alignment(
+          views::BoxLayout::CrossAxisAlignment::kCenter);
+      da_linha->set_minimum_cross_axis_size(kAlturaDoApagado);
+      auto* nome = linha->AddChildView(std::make_unique<views::Label>(texto));
+      nome->SetSubpixelRenderingEnabled(false);
+      nome->SetFontList(FonteDeCodigo());
+      nome->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+      nome->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+      // O começo e o fim dizem mais que o meio: o bloco da página e o pedaço.
+      nome->SetElideBehavior(gfx::ELIDE_MIDDLE);
+      da_linha->SetFlexForView(nome, 1);
+      auto* tirar =
+          linha->AddChildView(views::CreateVectorImageButtonWithNativeTheme(
+              base::BindRepeating(&EditorDeEstilo::RestaurarDepois,
+                                  weak_factory_.GetWeakPtr(),
+                                  std::make_optional(seletor)),
+              vector_icons::kCloseIcon, 14));
+      tirar->SetTooltipText(u"Restaurar");
+      tirar->GetViewAccessibility().SetName(u"Restaurar " + texto);
+      views::InstallCircleHighlightPathGenerator(tirar);
+    }
+    rolagem_ = lista_->AddChildView(std::make_unique<views::ScrollView>());
+    rolagem_->SetBackgroundColor(std::nullopt);
+    rolagem_->SetDrawOverflowIndicator(false);
+    rolagem_->SetContents(std::move(linhas));
+    // Meia linha à vista no fim diz que a lista continua.
+    rolagem_->ClipHeightTo(0, kAlturaDoApagado * 4 + kAlturaDoApagado / 2);
+    lista_->AddChildView(
+        Descricao(u"O que você tirou deste site com “Apagar elementos deste "
+                  u"site…”. Restaurar vale ao salvar."));
+  }
+
+  // O botão que pediu está na lista que vai ser refeita. Sem `seletor`, todos.
+  void RestaurarDepois(const std::optional<std::string>& seletor) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&EditorDeEstilo::Restaurar,
+                                  weak_factory_.GetWeakPtr(), seletor));
+  }
+
+  void Restaurar(const std::optional<std::string>& seletor) {
+    if (seletor) {
+      std::erase(apagados_, *seletor);
+      restaurados_.insert(*seletor);
+    } else {
+      restaurados_.insert(apagados_.begin(), apagados_.end());
+      apagados_.clear();
+    }
+    // A lista fica onde estava: com ela no começo, o próximo clique caía em
+    // outro item.
+    const int onde = rolagem_ ? rolagem_->GetVisibleRect().y() : 0;
+    MontarApagados();
+    views::Widget* widget = GetWidget();
+    if (!widget || widget->IsClosed()) {
+      return;
+    }
+    // O foco estava na linha que saiu.
+    css_->RequestFocus();
+    widget->SetSize(widget->non_client_view()->GetPreferredSize());
+    if (rolagem_ && onde > 0) {
+      widget->LayoutRootViewIfNecessary();
+      // A lista encolheu: sem passar do fim dela.
+      const int fim = rolagem_->contents()->height() -
+                      rolagem_->GetVisibleRect().height();
+      rolagem_->ScrollToOffset(gfx::PointF(0, std::clamp(onde, 0, std::max(0, fim))));
+    }
+  }
+
   void Salvar() {
     estilos::Definir(perfil_, chave_, base::UTF16ToUTF8(css_->GetText()),
                      escuro_->GetChecked());
+    if (!restaurados_.empty()) {
+      // Da lista de agora: outra janela pode ter apagado mais com o editor
+      // aberto.
+      std::vector<std::string> ficam = estilos::Apagados(perfil_, url_);
+      std::erase_if(ficam, [this](const std::string& seletor) {
+        return restaurados_.contains(seletor);
+      });
+      estilos::DefinirApagados(perfil_, chave_, ficam);
+    }
     if (aba_) {
       // O modo escuro muda já; o CSS entra no começo da página.
       aba_->OnWebPreferencesChanged();
+      estilos::EsquecerPaginasGuardadas(aba_);
       aba_->GetController().Reload(content::ReloadType::NORMAL,
                                    /*check_for_repost=*/true);
     }
@@ -2960,9 +3308,15 @@ class EditorDeEstilo : public views::DialogDelegate {
 
   base::WeakPtr<content::WebContents> aba_;
   raw_ptr<Profile> perfil_;
+  const GURL url_;
   const std::string chave_;
+  std::vector<std::string> apagados_;
+  std::set<std::string> restaurados_;
   raw_ptr<views::Checkbox> escuro_ = nullptr;
   raw_ptr<views::Textarea> css_ = nullptr;
+  raw_ptr<views::View> lista_ = nullptr;
+  raw_ptr<views::ScrollView> rolagem_ = nullptr;
+  base::WeakPtrFactory<EditorDeEstilo> weak_factory_{this};
 };
 
 }  // namespace
@@ -3002,22 +3356,21 @@ void Mostrar(BrowserWindowInterface* browser, Aba aba) {
 }
 
 void EditarEstilo(BrowserWindowInterface* browser, content::WebContents* aba) {
-  if (!browser || !aba || estilos::Chave(aba->GetLastCommittedURL()).empty()) {
+  if (!browser || !aba || browser->GetProfile()->IsOffTheRecord() ||
+      estilos::Chave(aba->GetLastCommittedURL()).empty()) {
     return;
   }
-  views::Widget* widget = constrained_window::CreateBrowserModalDialogViews(
-      std::make_unique<EditorDeEstilo>(aba), JanelaDe(browser));
-  MostrarSobre(widget, browser);
+  Dialogo::Abrir(
+      std::make_unique<EditorDeEstilo>(aba, AlturaDosCampos(browser)), browser);
 }
 
 void EditarEspaco(BrowserWindowInterface* browser,
                   const std::string& espaco,
                   base::OnceCallback<void(const std::string&)> pronto) {
-  views::Widget* widget = constrained_window::CreateBrowserModalDialogViews(
-      std::make_unique<EditorDeEspaco>(browser->GetProfile()->GetOriginalProfile(), espaco,
-                                       std::move(pronto)),
-      JanelaDe(browser));
-  MostrarSobre(widget, browser);
+  Dialogo::Abrir(std::make_unique<EditorDeEspaco>(
+                     browser->GetProfile()->GetOriginalProfile(), espaco,
+                     AlturaDosCampos(browser), std::move(pronto)),
+                 browser);
 }
 
 }  // namespace navegador::configuracoes

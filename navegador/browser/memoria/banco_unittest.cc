@@ -50,6 +50,42 @@ class MemoriaBanco : public testing::Test {
     banco_->Lembrar(leitura);
   }
 
+  // De quando a pessoa sai da aba: não conta visita.
+  void Reler(const std::string& url,
+             const std::u16string& texto,
+             const std::string& container) {
+    Leitura leitura;
+    leitura.url = url;
+    leitura.host = GURLHost(url);
+    leitura.titulo = u"Relida";
+    leitura.texto = texto;
+    leitura.quando = base::Time::Now();
+    leitura.espaco = "pessoal";
+    leitura.container = container;
+    leitura.visita = false;
+    banco_->Lembrar(leitura);
+  }
+
+  // Fecha o banco, roda os comandos direto no arquivo (com a versão dele
+  // trocada, se for o caso) e abre de novo.
+  void Mexer(const std::vector<std::string>& comandos, int versao = 0) {
+    banco_.reset();
+    {
+      sql::Database db(sql::DatabaseOptions(), "PageContentStore");
+      ASSERT_TRUE(db.Open(Arquivo()));
+      for (const std::string& comando : comandos) {
+        ASSERT_TRUE(db.Execute(comando)) << comando;
+      }
+      if (versao) {
+        sql::MetaTable meta;
+        ASSERT_TRUE(meta.Init(&db, versao, versao));
+        ASSERT_TRUE(meta.SetVersionNumber(versao));
+      }
+    }
+    banco_ = std::make_unique<Banco>(Arquivo());
+    ASSERT_TRUE(banco_->Abrir());
+  }
+
   static std::string GURLHost(const std::string& url) {
     const size_t inicio = url.find("://") + 3;
     return url.substr(inicio, url.find('/', inicio) - inicio);
@@ -193,6 +229,139 @@ TEST_F(MemoriaBanco, Esquecer) {
   EXPECT_EQ(banco_->Resumir().paginas, 0);
 }
 
+// O mesmo endereço lido em dois containers: excluir o da última leitura
+// devolve a página como foi vista no outro, sem nada do que saiu.
+TEST_F(MemoriaBanco, ContainerExcluidoSoLevaOQueFoiLidoNele) {
+  const base::Time agora = base::Time::Now();
+  Ler("https://a.com/painel", u"Painel da casa", u"contas de luz",
+      agora - base::Hours(2), "casa", "pessoal");
+  Ler("https://a.com/painel", u"Painel do banco", u"saldo xilofonezebra",
+      agora - base::Hours(1), "trabalho", "banco");
+  banco_->GuardarMiniatura("https://a.com/painel", {1}, agora);
+  Ler("https://a.com/extrato", u"Extrato", u"saldo de ontem", agora,
+      "trabalho", "banco");
+  ASSERT_EQ(Achar(u"saldo").size(), 2u);
+
+  banco_->EsquecerContainer("banco");
+  EXPECT_TRUE(Achar(u"saldo").empty());
+  EXPECT_TRUE(Achar(u"banco").empty());
+  const std::vector<Resultado> r = banco_->Buscar({.consulta = u"luz"});
+  ASSERT_EQ(r.size(), 1u);
+  EXPECT_EQ(r[0].titulo, u"Painel da casa");
+  EXPECT_EQ(r[0].container, "pessoal");
+  EXPECT_EQ(r[0].espaco, "casa");
+  EXPECT_EQ(r[0].ultima, agora - base::Hours(2));
+  EXPECT_EQ(r[0].visitas, 2);
+  // A miniatura podia ser do container que saiu.
+  EXPECT_FALSE(r[0].tem_miniatura);
+
+  // E nem as palavras ficam no arquivo.
+  banco_->Limpar();
+  banco_.reset();
+  std::string bytes;
+  ASSERT_TRUE(base::ReadFileToString(Arquivo(), &bytes));
+  EXPECT_EQ(bytes.find("xilofonezebra"), std::string::npos);
+}
+
+// O container excluído não é o da última leitura: a página continua como está,
+// e o que estava guardado dele sai.
+TEST_F(MemoriaBanco, ContainerExcluidoDeUmaLeituraAntiga) {
+  const base::Time agora = base::Time::Now();
+  Ler("https://a.com/1", u"Um", u"texto xilofonezebra", agora - base::Hours(2),
+      "trabalho", "banco");
+  Ler("https://a.com/1", u"Um", u"texto de casa", agora, "casa", "pessoal");
+  banco_->EsquecerContainer("banco");
+  EXPECT_EQ(Achar(u"casa").size(), 1u);
+  // Sem a leitura do outro, o último container leva a página.
+  banco_->EsquecerContainer("pessoal");
+  EXPECT_EQ(banco_->Resumir().paginas, 0);
+  banco_->Limpar();
+  banco_.reset();
+  std::string bytes;
+  ASSERT_TRUE(base::ReadFileToString(Arquivo(), &bytes));
+  EXPECT_EQ(bytes.find("xilofonezebra"), std::string::npos);
+}
+
+// Uma aba do container excluído ainda estava aberta: ao sair dela, o texto não
+// volta pra página que ficou por causa do outro container.
+TEST_F(MemoriaBanco, ReleituraNaoTrazDeVoltaOContainerExcluido) {
+  Ler("https://a.com/1", u"Um", u"texto de casa", base::Time::Now(), "casa",
+      "pessoal");
+  Ler("https://a.com/1", u"Um", u"segredo do banco", base::Time::Now(),
+      "trabalho", "banco");
+  // No container de antes, a releitura vale.
+  Reler("https://a.com/1", u"texto de casa com comentários", "pessoal");
+  EXPECT_EQ(Achar(u"comentários").size(), 1u);
+  banco_->EsquecerContainer("banco");
+  Reler("https://a.com/1", u"segredo do banco", "banco");
+  EXPECT_TRUE(Achar(u"segredo").empty());
+  EXPECT_EQ(Achar(u"comentários").size(), 1u);
+}
+
+// Apagar um período leva também a leitura dele que só estava guardada pro caso
+// de a página voltar a ela.
+TEST_F(MemoriaBanco, PeriodoLevaAsLeiturasGuardadas) {
+  const base::Time agora = base::Time::Now();
+  for (const std::string& url : {"https://a.com/1", "https://a.com/2"}) {
+    Ler(url, u"Página", u"texto de ontem", agora - base::Days(1), "casa",
+        "pessoal");
+    Ler(url, u"Página", u"texto de hoje", agora, "trabalho", "banco");
+  }
+  banco_->EsquecerEnderecosNoPeriodo({"https://a.com/1"},
+                                     agora - base::Days(2),
+                                     agora - base::Hours(1));
+  EXPECT_EQ(Achar(u"hoje").size(), 2u);
+  banco_->EsquecerContainer("banco");
+  EXPECT_EQ(Achar(u"ontem"), std::vector<std::string>{"https://a.com/2"});
+
+  Ler("https://a.com/2", u"Página", u"texto de hoje", agora, "trabalho",
+      "banco");
+  banco_->EsquecerPeriodo(agora - base::Days(2), agora - base::Hours(1));
+  EXPECT_EQ(Achar(u"hoje").size(), 1u);
+  banco_->EsquecerContainer("banco");
+  EXPECT_EQ(banco_->Resumir().paginas, 0);
+}
+
+// Da versão 1 (sem a tabela das leituras): nada se perde, e excluir um
+// container acha as páginas dele.
+TEST_F(MemoriaBanco, MigraDaVersao1) {
+  const base::Time agora = base::Time::Now();
+  Ler("https://a.com/1", u"Um", u"palavra", agora - base::Hours(1), "casa",
+      "pessoal");
+  Ler("https://a.com/2", u"Dois", u"palavra", agora, "trabalho", "banco");
+  banco_->GuardarMiniatura("https://a.com/1", {1}, agora);
+  Mexer({"DROP TABLE leituras"}, /*versao=*/1);
+  EXPECT_EQ(Achar(u"palavra").size(), 2u);
+  EXPECT_TRUE(banco_->TemMiniatura("https://a.com/1", base::Days(1)));
+
+  // As leituras de antes passam a contar.
+  Ler("https://a.com/2", u"Dois", u"palavra em casa", agora, "casa",
+      "pessoal");
+  banco_->EsquecerContainer("banco");
+  EXPECT_EQ(Achar(u"palavra").size(), 2u);
+  banco_->EsquecerContainer("pessoal");
+  EXPECT_EQ(banco_->Resumir().paginas, 0);
+}
+
+// Voltou pra um Norte da versão 1 e depois pra este: o antigo não anota as
+// leituras, e o que ele escreveu não pode ficar fora do container certo.
+TEST_F(MemoriaBanco, AcertaOQueUmNorteAntigoEscreveu) {
+  const base::Time agora = base::Time::Now();
+  Ler("https://a.com/1", u"Um", u"texto de casa", agora - base::Hours(3),
+      "casa", "pessoal");
+  Ler("https://a.com/2", u"Dois", u"outra de casa", agora - base::Hours(2),
+      "casa", "pessoal");
+  // A primeira relida no banco, por cima, e a segunda apagada.
+  Mexer({"UPDATE paginas SET container = 'banco', ultima = ultima + 7200000000 "
+         "WHERE url = 'https://a.com/1'",
+         "DELETE FROM paginas WHERE url = 'https://a.com/2'"});
+  // Entra no lugar (e com o número) da que saiu, sem herdar a leitura dela.
+  Ler("https://a.com/3", u"Três", u"mais uma", agora, "trabalho", "banco");
+  ASSERT_EQ(banco_->Resumir().paginas, 2);
+  banco_->EsquecerContainer("banco");
+  EXPECT_EQ(banco_->Resumir().paginas, 0);
+}
+
 TEST_F(MemoriaBanco, EsquecerTudoEResumo) {
   Ler("https://a.com/1", u"Um", u"palavra");
   Ler("https://a.com/2", u"Dois", u"palavra");
@@ -261,6 +430,24 @@ TEST_F(MemoriaBanco, ArquivoEstragadoComecaDeNovo) {
   EXPECT_TRUE(Achar(u"palavra").empty());
   Ler("https://a.com/2", u"Dois", u"palavra");
   EXPECT_EQ(Achar(u"palavra").size(), 1u);
+}
+
+// A abertura precisa gravar (as tabelas de uma versão nova do Norte) e não
+// consegue: nada do que a pessoa guardou pode sumir por isso.
+TEST_F(MemoriaBanco, SemPoderGravarOArquivoFicaComoEsta) {
+  Ler("https://a.com/1", u"Um", u"palavra guardada");
+  Mexer({"DROP TABLE leituras"}, /*versao=*/1);
+  banco_.reset();
+  // Só o arquivo: na pasta ainda dá pra apagar, que é o que não pode
+  // acontecer.
+  ASSERT_TRUE(base::SetPosixFilePermissions(Arquivo(), 0400));
+  banco_ = std::make_unique<Banco>(Arquivo());
+  EXPECT_FALSE(banco_->Abrir());
+  banco_.reset();
+  ASSERT_TRUE(base::SetPosixFilePermissions(Arquivo(), 0600));
+  banco_ = std::make_unique<Banco>(Arquivo());
+  ASSERT_TRUE(banco_->Abrir());
+  EXPECT_EQ(Achar(u"guardada").size(), 1u);
 }
 
 TEST_F(MemoriaBanco, ReabreComOQueTinha) {

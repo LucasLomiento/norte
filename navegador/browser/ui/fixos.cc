@@ -35,10 +35,11 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tab_ui_helper.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
-#include "chrome/browser/ui/tabs/tab_group_model.h"
+#include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
 #include "chrome/browser/ui/views/tabs/dragging/tab_drag_context.h"
@@ -67,7 +68,8 @@
 #include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
-#include "ui/base/accelerators/accelerator.h"
+#include "ui/aura/window.h"
+#include "ui/aura/window_tracker.h"
 #include "ui/base/class_property.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -834,7 +836,7 @@ class AreaDeFixos : public views::View,
   METADATA_HEADER(AreaDeFixos, views::View)
 
  public:
-  AreaDeFixos(BrowserWindowInterface* browser, views::View* lateral)
+  AreaDeFixos(BrowserWindowInterface* browser, TabStripView* lateral)
       : views::AnimationDelegateViews(this),
         browser_(browser),
         model_(browser->GetTabStripModel()),
@@ -969,7 +971,7 @@ class AreaDeFixos : public views::View,
           arrastado_->SetState(views::Button::STATE_NORMAL);
           arrastado_->AoPerderCaptura(base::BindOnce(
               &AreaDeFixos::CancelarArrasto, weak_factory_.GetWeakPtr()));
-          AddAccelerator(ui::Accelerator(ui::VKEY_ESCAPE, ui::EF_NONE));
+          esc_.Ligar(GetWidget()->GetNativeWindow()->GetRootWindow());
           IniciarPrevia(arrastado_, inicio_ - AreaDe(arrastado_).origin());
         }
         AtualizarArrasto(ponto);
@@ -1000,15 +1002,6 @@ class AreaDeFixos : public views::View,
       default:
         return;
     }
-  }
-
-  bool AcceleratorPressed(const ui::Accelerator& tecla) override {
-    if (arrastando_ && tecla.key_code() == ui::VKEY_ESCAPE) {
-      ignorar_ate_soltar_ = true;
-      CancelarArrasto();
-      return true;
-    }
-    return views::View::AcceleratorPressed(tecla);
   }
 
   void PaintChildren(const views::PaintInfo& info) override {
@@ -1817,6 +1810,18 @@ class AreaDeFixos : public views::View,
     }
 
     content::WebContents* ativa = model_->GetActiveWebContents();
+    if (tem_pasta_fechada_) {
+      // A Paleta liga a aba ao site só depois de ativá-la: a troca de aba
+      // (OnTabStripModelChanged) ainda não sabia que ela é de uma pasta
+      // fechada, e a linha dela não aparecia.
+      std::optional<std::string> devia = SiteDaAba(ativa);
+      if (devia && !em_pasta_fechada_.contains(*devia)) {
+        devia.reset();
+      }
+      if (devia != mostrado_de_pasta_fechada_) {
+        ReconstruirDepois();
+      }
+    }
     for (LinhaDoSite* linha : linhas_) {
       auto it = abertas.find(linha->site().id);
       content::WebContents* aba = it == abertas.end() ? nullptr : it->second;
@@ -1972,7 +1977,7 @@ class AreaDeFixos : public views::View,
   raw_ptr<TabStripModel> model_;
   // A lateral (TabStripView): a lista de abas que esconde as ligadas é
   // filha dela, não da rolagem em que a área mora.
-  raw_ptr<views::View> lateral_;
+  raw_ptr<TabStripView> lateral_;
   PrefChangeRegistrar prefs_;
   std::vector<raw_ptr<views::View>> ordem_;
   std::vector<raw_ptr<LinhaDoSite>> linhas_;
@@ -2027,6 +2032,42 @@ class AreaDeFixos : public views::View,
     raw_ptr<AreaDeFixos> area_;
   };
   Arrasto arrasto_{this};
+  // Esc larga o arrasto. Um atalho do Views não serve: a barra de endereço
+  // fica com o Esc antes dele, e numa aba nova o foco está lá (soltar gravava
+  // a ordem nova). Por isso na raiz da janela, antes de todos, e só durante o
+  // arrasto.
+  class EscDoArrasto : public ui::EventHandler {
+   public:
+    explicit EscDoArrasto(AreaDeFixos* area) : area_(area) {}
+    ~EscDoArrasto() override { Desligar(); }
+
+    void Ligar(aura::Window* raiz) {
+      Desligar();
+      raiz->AddPreTargetHandler(this, ui::EventTarget::Priority::kSystem);
+      raiz_.Add(raiz);
+    }
+
+    // A janela pode ter fechado antes (o WindowTracker a esquece).
+    void Desligar() {
+      while (!raiz_.windows().empty()) {
+        raiz_.Pop()->RemovePreTargetHandler(this);
+      }
+    }
+
+    void OnKeyEvent(ui::KeyEvent* event) override {
+      if (event->type() == ui::EventType::kKeyPressed &&
+          event->key_code() == ui::VKEY_ESCAPE) {
+        event->StopPropagation();
+        area_->ignorar_ate_soltar_ = true;
+        area_->CancelarArrasto();
+      }
+    }
+
+   private:
+    raw_ptr<AreaDeFixos> area_;
+    aura::WindowTracker raiz_;
+  };
+  EscDoArrasto esc_{this};
   static constexpr int kFolgaDosLados = 24;
   PreviaDeArrasto previa_;
   gfx::Vector2d pega_;
@@ -2407,23 +2448,39 @@ class AreaDeFixos : public views::View,
   }
 
   void AtualizarArrasto(gfx::Point ponto) {
-    const gfx::Point local = NaLateral(ponto);
+    gfx::Point local = NaLateral(ponto);
+    auto* rolagem = Rolagem();
+    // A pasta só cabe nos fixados. Ao passar pelas abas, mantenha tanto o
+    // destino quanto o cartão no fim da área. A borda ainda permite rolar.
+    if (views::IsViewClass<CabecalhoDaPasta>(arrastado_) && rolagem &&
+        rolagem->height() > 0 && lateral_->parent() &&
+        local.y() >= rolagem->bounds().bottom() &&
+        local.y() + lateral_->y() < lateral_->parent()->height()) {
+      const int fim = rolagem->bounds().bottom() - 1;
+      ponto.Offset(0, fim - local.y());
+      local.set_y(fim);
+    }
     views::View* anterior = vizinho_;
     const Onde onde_antes = onde_;
     const bool estava_na_lista = na_lista_;
-    if (!externo_) {
-      CalcularDestinoNaLista(local);
-    }
+    const int altura_antes = altura_reservada_;
+    const bool mudou_vaga = !externo_ && CalcularDestinoNaLista(local, rolagem);
     vizinho_ = nullptr;
     onde_ = Onde::kAntes;
-    if (!na_lista_ && Rolagem() && local.y() >= Rolagem()->y() &&
-        local.y() < Rolagem()->bounds().bottom()) {
+    if (!na_lista_ && rolagem && local.y() >= rolagem->y() &&
+        local.y() < rolagem->bounds().bottom()) {
       CalcularDestino(ponto);
     }
     if (anterior != vizinho_ || onde_antes != onde_ ||
         estava_na_lista != na_lista_) {
       AbrirEspaco();
       SchedulePaint();
+    }
+    if (!externo_ && (mudou_vaga || altura_antes != altura_reservada_)) {
+      AcomodarAbas();
+    }
+    if (estava_na_lista && !na_lista_) {
+      abas_da_lista_.clear();
     }
     ponteiro_ = local;
     const bool rolar = PassoDeRolagem() != 0;
@@ -2432,7 +2489,7 @@ class AreaDeFixos : public views::View,
                    &AreaDeFixos::RolarNoArrasto);
     }
     AtualizarEsperaDaPasta(ponto, rolar);
-    AtualizarCartao(local);
+    AtualizarCartao(local, rolagem);
   }
 
   // Parar no meio da pasta permite entrar sem acertar a seta. Atravessar
@@ -2456,7 +2513,7 @@ class AreaDeFixos : public views::View,
     }
   }
 
-  void AtualizarCartao(gfx::Point local) {
+  void AtualizarCartao(gfx::Point local, const views::View* rolagem) {
     const bool favorito = views::IsViewClass<Ladrilho>(arrastado_);
     const bool grade = views::IsViewClass<Ladrilho>(vizinho_) ||
                        (quadro_ && vizinho_ == quadro_) ||
@@ -2489,7 +2546,23 @@ class AreaDeFixos : public views::View,
     EstenderLista(no_fim ? origem.y() + altura : 0);
     origem.set_y(
         std::clamp(origem.y(), 0, std::max(0, lateral_->height() - altura)));
-    previa_.Acompanhar(origem, dentro);
+    int altura_maxima = 0;
+    if (views::IsViewClass<CabecalhoDaPasta>(arrastado_) && divisor_ &&
+        rolagem) {
+      // O último filho visível termina no lugar da última linha da lista.
+      // Uma pasta maior que a janela mantém o título sob o ponteiro.
+      const int topo = rolagem->y();
+      const int fim =
+          std::min(rolagem->bounds().bottom(),
+                   NaLateral(AreaDe(divisor_).origin()).y() +
+                       altura_reservada_ - visual::kEspacoEntreAbas);
+      const int bloco = static_cast<int>(bloco_.size()) * kPassoDaLinha -
+                        visual::kEspacoEntreAbas;
+      const int espaco = bloco <= fim - topo ? bloco : kAlturaLinha;
+      origem.set_y(std::clamp(origem.y(), topo, std::max(topo, fim - espaco)));
+      altura_maxima = std::max(1, fim - origem.y());
+    }
+    previa_.Acompanhar(origem, dentro, altura_maxima);
   }
 
   void EntrarNaPasta() {
@@ -2642,11 +2715,12 @@ class AreaDeFixos : public views::View,
     return rolagem;
   }
 
-  void ReservarNaLista(views::View* linha, Reserva reserva) {
-    if (views::View* antiga = linha_reservada_.view()) {
-      if (antiga == linha && ReservaNaLista(antiga) == reserva) {
-        return;
-      }
+  bool ReservarNaLista(views::View* linha, Reserva reserva) {
+    auto* antiga = linha_reservada_.view();
+    if (antiga == linha && (!linha || ReservaNaLista(linha) == reserva)) {
+      return false;
+    }
+    if (antiga) {
       antiga->ClearProperty(kReservaNaLista);
       antiga->InvalidateLayout();
     }
@@ -2655,6 +2729,7 @@ class AreaDeFixos : public views::View,
       linha->SetProperty(kReservaNaLista, reserva);
       linha->InvalidateLayout();
     }
+    return true;
   }
 
   // Guardar a geometria uma vez ao entrar na lista. As abas podem animar
@@ -2663,24 +2738,59 @@ class AreaDeFixos : public views::View,
     tabs::TabHandle aba;
     std::unique_ptr<views::ViewTracker> linha;
     gfx::Rect area;
+    int topo;
   };
   std::vector<AbaNaLista> abas_da_lista_;
 
-  void AbasDaLista(views::View* raiz) {
-    if (raiz == Rolagem()) {
+  // Ao cruzar o divisor, a própria rolagem das abas muda de lugar. Deslizar
+  // a rolagem inteira evita cortar a primeira aba na volta. Dentro dela só
+  // as linhas que trocaram de lugar com a vaga precisam de compensação.
+  void AcomodarAbas() {
+    if (!GetWidget()) {
       return;
     }
+    auto* lista = lateral_->unpinned_tabs_scroll_view();
+    const int topo = lista->y();
+    GetWidget()->LayoutRootViewIfNecessary();
+    const int dy = topo - lista->y();
+    if (dy) {
+      // Ao subir, o divisor ainda está no fim dos fixados. Ao descer, a
+      // última aba ainda está no fim da lista. Preserve a borda até lá.
+      views::View* conteudo = dy > 0 ? this : lista->contents();
+      previa_.Encaixar(lista, gfx::Vector2d(0, dy),
+                       conteudo ? conteudo->parent() : nullptr);
+    }
+    views::View* anterior = nullptr;
+    for (auto& aba : abas_da_lista_) {
+      auto* linha = aba.linha->view();
+      // Os painéis de uma divisão se movem juntos.
+      if (!linha || linha == anterior || !linha->parent()) {
+        continue;
+      }
+      anterior = linha;
+      const int topo_anterior = std::exchange(aba.topo, linha->y());
+      previa_.Encaixar(linha, gfx::Vector2d(0, topo_anterior - aba.topo));
+    }
+  }
+
+  void AbasDaLista(views::View* raiz) {
     if (auto* tab = views::AsViewClass<TabView>(raiz)) {
       const tabs::TabInterface* aba = tab->GetTabInterface();
       if (aba && aba->GetGroup() == model_->GetFocusedGroup() &&
           tab->IsDrawn() && tab->height() > 0 &&
           !SiteDaAba(aba->GetContents())) {
+        views::View* linha = aba->IsSplit() ? tab->parent() : tab;
+        // Ignore o deslize da linha e o da lista ao reentrar no meio da
+        // animação. Ambos continuam se movendo sob um ponteiro parado.
+        auto* lista = lateral_->unpinned_tabs_scroll_view();
+        gfx::Point origem = linha->origin();
+        views::View::ConvertPointToTarget(linha->parent(), lista, &origem);
+        origem += lista->origin().OffsetFromOrigin();
+        gfx::Rect area = linha == tab ? tab->GetLocalBounds() : tab->bounds();
+        area.Offset(origem.OffsetFromOrigin());
         abas_da_lista_.push_back(
             {const_cast<tabs::TabInterface*>(aba)->GetHandle(),
-             std::make_unique<views::ViewTracker>(aba->IsSplit() ? tab->parent()
-                                                                 : tab),
-             gfx::ToEnclosingRect(views::View::ConvertRectToTarget(
-                 tab, lateral_.get(), gfx::RectF(tab->GetLocalBounds())))});
+             std::make_unique<views::ViewTracker>(linha), area, linha->y()});
       }
       return;
     }
@@ -2703,24 +2813,23 @@ class AreaDeFixos : public views::View,
     }
   }
 
-  void CalcularDestinoNaLista(const gfx::Point& ponto) {
-    views::View* const rolagem = Rolagem();
+  bool CalcularDestinoNaLista(const gfx::Point& ponto,
+                              const views::View* rolagem) {
     if (!rolagem || views::IsViewClass<CabecalhoDaPasta>(arrastado_) ||
         ponto.y() < rolagem->bounds().bottom() || !lateral_->parent() ||
         ponto.y() + lateral_->y() >= lateral_->parent()->height() ||
         ponto.x() < -kFolgaDosLados ||
         ponto.x() > lateral_->width() + kFolgaDosLados) {
       if (na_lista_) {
-        ReservarNaLista(nullptr, Reserva::kNenhuma);
-        abas_da_lista_.clear();
         aba_de_destino_ = tabs::TabHandle();
         na_lista_ = false;
+        return ReservarNaLista(nullptr, Reserva::kNenhuma);
       }
-      return;
+      return false;
     }
     if (!na_lista_) {
       na_lista_ = true;
-      AbasDaLista(lateral_);
+      AbasDaLista(lateral_->unpinned_tabs_scroll_view());
       std::ranges::stable_sort(
           abas_da_lista_, [](const auto& a, const auto& b) {
             return a.area.y() != b.area.y() ? a.area.y() < b.area.y()
@@ -2744,12 +2853,11 @@ class AreaDeFixos : public views::View,
     }
     if (alvo) {
       aba_de_destino_ = alvo->aba;
-      ReservarNaLista(alvo->linha->view(),
-                      depois_da_aba_ ? Reserva::kDepois : Reserva::kAntes);
-    } else {
-      aba_de_destino_ = tabs::TabHandle();
-      ReservarNaLista(nullptr, Reserva::kNenhuma);
+      const auto reserva = depois_da_aba_ ? Reserva::kDepois : Reserva::kAntes;
+      return ReservarNaLista(alvo->linha->view(), reserva);
     }
+    aba_de_destino_ = tabs::TabHandle();
+    return ReservarNaLista(nullptr, Reserva::kNenhuma);
   }
 
   // Tira dos fixados e deixa como aba comum no lugar da linha. Sem aba aberta,
@@ -2801,7 +2909,7 @@ class AreaDeFixos : public views::View,
   void CancelarArrasto() {
     if (arrastando_ || externo_) {
       if (arrastando_) {
-        RemoveAccelerator(ui::Accelerator(ui::VKEY_ESCAPE, ui::EF_NONE));
+        esc_.Desligar();
         arrastado_->AoPerderCaptura(base::OnceClosure());
       }
       const gfx::Point origem = previa_.origem();
@@ -2828,6 +2936,10 @@ class AreaDeFixos : public views::View,
     destinos_.clear();
     bloco_.clear();
     ReservarNaLista(nullptr, Reserva::kNenhuma);
+    if (na_lista_ && ignorar_ate_soltar_) {
+      // Esc devolve a vaga junto com o cartão, sem alterar o modelo.
+      AcomodarAbas();
+    }
     abas_da_lista_.clear();
     na_lista_ = false;
     aba_de_destino_ = tabs::TabHandle();
@@ -2860,7 +2972,7 @@ TabDragTarget* AlvoDosFixos(BrowserWindowInterface* browser,
   return it == Areas().end() ? nullptr : it->second->AlvoEm(ponto_na_tela);
 }
 
-void AdicionarArea(views::View* tab_strip_view,
+void AdicionarArea(TabStripView* tab_strip_view,
                    BrowserWindowInterface* browser) {
   // "Fixar no espaço" no menu da aba (containers_ui não enxerga daqui).
   static bool ponte_ligada = false;

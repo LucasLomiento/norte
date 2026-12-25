@@ -26,7 +26,9 @@
 #include "chrome/common/webui_url_constants.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
+#include "navegador/browser/containers/fixos.h"
 #include "navegador/browser/ui/movimento.h"
+#include "navegador/browser/ui/pilula.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -35,7 +37,6 @@
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
-#include "ui/compositor/layer_animator.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
@@ -61,7 +62,6 @@ namespace {
 constexpr base::TimeDelta kDepoisDeEntrar = base::Milliseconds(120);
 constexpr base::TimeDelta kTempoDaPilula = base::Milliseconds(2200);
 constexpr int kAlturaDaPilula = 34;
-constexpr int kMargemDaPilula = 12;
 constexpr int kIcone = 16;
 
 TabView* AchaAba(views::View* raiz, const tabs::TabInterface* aba) {
@@ -75,18 +75,6 @@ TabView* AchaAba(views::View* raiz, const tabs::TabInterface* aba) {
     }
   }
   return nullptr;
-}
-
-// Some sozinho no fim da animação (ou na hora, sem animação).
-void SumirDepois(base::WeakPtr<views::View> vista) {
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(
-                     [](base::WeakPtr<views::View> vista) {
-                       if (vista && vista->parent()) {
-                         vista->parent()->RemoveChildViewT(vista.get());
-                       }
-                     },
-                     vista));
 }
 
 // O brilho por cima da linha da aba nova, do tamanho dela.
@@ -106,19 +94,21 @@ class Brilho : public views::View, public views::ViewObserver {
     if (!parent()) {
       return;
     }
+    // A linha muda de dono na lista (uma divisão que se desfaz) e isto roda de
+    // novo, com a mesma.
+    aba_.Reset();
     aba_.Observe(parent());
     SetBoundsRect(parent()->GetLocalBounds());
     if (!movimento::Permitido()) {
       // Sem animação: aparece um instante e some.
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
-          FROM_HERE,
-          base::BindOnce(&SumirDepois, weak_factory_.GetWeakPtr()),
+          FROM_HERE, base::BindOnce(&pilula::Tirar, weak_factory_.GetWeakPtr()),
           base::Milliseconds(600));
       return;
     }
     views::AnimationBuilder()
-        .OnEnded(base::BindOnce(&SumirDepois, weak_factory_.GetWeakPtr()))
-        .OnAborted(base::BindOnce(&SumirDepois, weak_factory_.GetWeakPtr()))
+        .OnEnded(base::BindOnce(&pilula::Tirar, weak_factory_.GetWeakPtr()))
+        .OnAborted(base::BindOnce(&pilula::Tirar, weak_factory_.GetWeakPtr()))
         .Once()
         .SetDuration(base::Milliseconds(250))
         .SetOpacity(layer(), 1.0f)
@@ -165,10 +155,7 @@ class Pilula : public views::Button {
       : views::Button(
             base::BindRepeating(&Pilula::IrPraAba, base::Unretained(this))),
         model_(model) {
-    SetPaintToLayer();
-    layer()->SetFillsBoundsOpaquely(false);
-    layer()->SetOpacity(0.0f);
-    SetProperty(views::kViewIgnoredByLayoutKey, true);
+    pilula::Preparar(this, pilula::kIdAbaNova);
   }
 
   // Links seguidos renovam o mesmo botão. Se o anterior já estava
@@ -185,27 +172,19 @@ class Pilula : public views::Button {
     const bool renovar = tempo_.IsRunning();
     tempo_.Start(FROM_HERE, kTempoDaPilula,
                  base::BindOnce(&Pilula::Esconder, base::Unretained(this)));
-    if (!movimento::Permitido()) {
-      layer()->SetOpacity(1.0f);
-    } else if (!renovar) {
-      views::AnimationBuilder()
-          .SetPreemptionStrategy(
-              ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET)
-          .Once()
-          .SetDuration(base::Milliseconds(150))
-          .SetOpacity(layer(), 1.0f, gfx::Tween::EASE_OUT);
+    if (!renovar) {
+      pilula::Aparecer(this, base::Milliseconds(150));
     }
     return weak_factory_.GetWeakPtr();
   }
 
   void Posicionar() {
-    // No meio, embaixo: no canto esquerdo fica o endereço do link sob o
-    // ponteiro (o Ctrl+clique deixa o ponteiro em cima do link).
-    const int largura =
-        std::clamp(parent()->width() - 2 * kMargemDaPilula, 0, largura_);
-    SetBounds((parent()->width() - largura) / 2,
-              parent()->height() - kAlturaDaPilula - 2 * kMargemDaPilula,
-              largura, kAlturaDaPilula);
+    // O aviso com "Desfazer" pode estar no mesmo lugar. A altura se decide
+    // uma vez: a pílula não desce no meio se o outro sair antes.
+    if (!subida_) {
+      subida_ = pilula::SubidaAcimaDe(parent(), pilula::kIdDesfazer);
+    }
+    SetBoundsRect(pilula::NoPe(parent(), largura_, kAlturaDaPilula, *subida_));
   }
 
   int IndiceDaAba() const {
@@ -217,8 +196,7 @@ class Pilula : public views::Button {
     // Pode vir do clique na própria pílula. Desmontar só depois dele.
     weak_factory_.InvalidateWeakPtrs();
     tempo_.Stop();
-    SetVisible(false);
-    SumirDepois(weak_factory_.GetWeakPtr());
+    pilula::Dispensar(weak_factory_.GetWeakPtr());
   }
 
   // views::Button:
@@ -230,14 +208,9 @@ class Pilula : public views::Button {
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
-    // As cores dos avisos do Chromium ("Link copiado"): as das abas seguem a
-    // cor do site e sumiam numa página clara.
-    const ui::ColorProvider* cores = GetColorProvider();
-    const SkColor texto = cores->GetColor(ui::kColorToastForeground);
-    cc::PaintFlags fundo;
-    fundo.setAntiAlias(true);
-    fundo.setColor(cores->GetColor(ui::kColorToastBackground));
-    canvas->DrawRoundRect(GetLocalBounds(), height() / 2, fundo);
+    const SkColor texto =
+        GetColorProvider()->GetColor(ui::kColorToastForeground);
+    pilula::PintarFundo(canvas, this);
     const int meio = (height() - kIcone) / 2;
     canvas->DrawImageInt(
         gfx::CreateVectorIcon(icones_menu::kSquareArrowOutUpRightIcon, kIcone,
@@ -260,16 +233,7 @@ class Pilula : public views::Button {
   }
 
   void Esconder() {
-    if (!movimento::Permitido()) {
-      SumirDepois(weak_factory_.GetWeakPtr());
-      return;
-    }
-    views::AnimationBuilder()
-        .OnEnded(base::BindOnce(&SumirDepois, weak_factory_.GetWeakPtr()))
-        .OnAborted(base::BindOnce(&SumirDepois, weak_factory_.GetWeakPtr()))
-        .Once()
-        .SetDuration(base::Milliseconds(250))
-        .SetOpacity(layer(), 0.0f, gfx::Tween::EASE_IN);
+    pilula::Sumir(weak_factory_.GetWeakPtr(), base::Milliseconds(250));
   }
 
   // A janela vive mais que a pílula (filha da área das páginas dela).
@@ -277,6 +241,7 @@ class Pilula : public views::Button {
   tabs::TabHandle aba_;
   std::u16string texto_;
   int largura_ = 0;
+  std::optional<int> subida_;
   base::OneShotTimer tempo_;
   base::WeakPtrFactory<Pilula> weak_factory_{this};
 };
@@ -381,6 +346,10 @@ class Vigia : public views::View,
     // na primeira visita a um espaço. Nesses casos não há link a indicar.
     const GURL endereco = aba->GetContents()->GetVisibleURL();
     if (endereco == GURL(chrome::kChromeUINewTabURL)) {
+      return;
+    }
+    // Site fixado: a pessoa clicou nele, e a linha dele já mostra que abriu.
+    if (fixos::SiteDaAba(aba->GetContents())) {
       return;
     }
     // A lateral flutuante também pode estar à vista, mesmo recolhida.

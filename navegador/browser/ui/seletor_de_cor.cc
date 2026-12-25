@@ -36,7 +36,8 @@ namespace navegador::seletor_de_cor {
 
 namespace {
 
-constexpr int kAmostra = 22;  // diâmetro da bolinha da paleta
+constexpr int kAmostra = 24;  // diâmetro da bolinha da paleta
+constexpr int kAlturaControle = 32;  // a linha das bolinhas e o campo do código
 constexpr int kColunas = 9;
 constexpr int kAlturaQuadrado = 120;
 constexpr int kAlturaMatiz = 12;
@@ -94,14 +95,16 @@ void PintarMarcador(gfx::Canvas* canvas, const gfx::PointF& centro) {
   canvas->DrawCircle(centro, 6.5f, flags);
 }
 
-// Bolinha da paleta.
+// Bolinha da paleta. A escolhida ganha o anel por dentro do próprio diâmetro:
+// a primeira e a última encostam nas pontas da coluna, e por fora ele saía
+// cortado.
 class Amostra : public views::Button {
   METADATA_HEADER(Amostra, views::Button)
 
  public:
   Amostra(std::string cor, std::u16string nome, PressedCallback callback)
       : views::Button(std::move(callback)), cor_(std::move(cor)) {
-    SetPreferredSize(gfx::Size(kAmostra + 8, kAmostra + 8));
+    SetPreferredSize(gfx::Size(kAmostra, kAlturaControle));
     SetTooltipText(nome);
     GetViewAccessibility().SetName(nome);
     views::InstallCircleHighlightPathGenerator(this);
@@ -125,19 +128,23 @@ class Amostra : public views::Button {
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const gfx::PointF centro(width() / 2.0f, height() / 2.0f);
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    if (marcada_ || GetState() == STATE_HOVERED) {
+    const SkColor fundo =
+        GetColorProvider()->GetColor(ui::kColorDialogBackground);
+    float raio = kAmostra / 2.0f;
+    if (marcada_ || GetState() == STATE_HOVERED ||
+        GetState() == STATE_PRESSED) {
+      cc::PaintFlags flags;
+      flags.setAntiAlias(true);
       flags.setStyle(cc::PaintFlags::kStroke_Style);
       flags.setStrokeWidth(2);
       const SkColor anel =
           GetColorProvider()->GetColor(ui::kColorLabelForeground);
       flags.setColor(marcada_ ? anel : SkColorSetA(anel, 0x55));
-      canvas->DrawCircle(centro, kAmostra / 2.0f + 2.5f, flags);
-      flags.setStyle(cc::PaintFlags::kFill_Style);
+      canvas->DrawCircle(centro, raio - 1, flags);
+      raio -= 4;
     }
-    flags.setColor(containers::Cor(cor_));
-    canvas->DrawCircle(centro, kAmostra / 2.0f - (marcada_ ? 1.5f : 0), flags);
+    containers::PintarBolinha(canvas, centro, raio, containers::Cor(cor_),
+                              fundo);
   }
 
  private:
@@ -308,7 +315,13 @@ class Previa : public views::View {
   METADATA_HEADER(Previa, views::View)
 
  public:
-  Previa() { SetPreferredSize(gfx::Size(kAmostra + 8, kAmostra + 8)); }
+  Previa() { SetPreferredSize(gfx::Size(kAmostra, kAlturaControle)); }
+
+  // O anel da cor que some no fundo depende do tema.
+  void OnThemeChanged() override {
+    views::View::OnThemeChanged();
+    SchedulePaint();
+  }
 
   void Definir(SkColor cor) {
     cor_ = cor;
@@ -316,11 +329,9 @@ class Previa : public views::View {
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(cor_);
-    canvas->DrawCircle(gfx::PointF(width() / 2.0f, height() / 2.0f),
-                       kAmostra / 2.0f, flags);
+    containers::PintarBolinha(
+        canvas, gfx::PointF(width() / 2.0f, height() / 2.0f), kAmostra / 2.0f,
+        cor_, GetColorProvider()->GetColor(ui::kColorDialogBackground));
   }
 
  private:
@@ -341,19 +352,20 @@ class Seletor : public views::View, public views::TextfieldController {
     auto* grade = AddChildView(std::make_unique<views::View>());
     auto* tabela =
         grade->SetLayoutManager(std::make_unique<views::TableLayout>());
+    // O que sobra vai pros vãos: a paleta ocupa a largura do quadro embaixo.
     for (int coluna = 0; coluna < kColunas; ++coluna) {
       tabela->AddColumn(views::LayoutAlignment::kCenter,
                         views::LayoutAlignment::kCenter,
                         views::TableLayout::kFixedSize,
                         views::TableLayout::ColumnSize::kUsePreferred, 0, 0);
       if (coluna + 1 < kColunas) {
-        tabela->AddPaddingColumn(views::TableLayout::kFixedSize, 4);
+        tabela->AddPaddingColumn(1.0f, 4);
       }
     }
     const size_t linhas = (std::size(kPaleta) + kColunas - 1) / kColunas;
     for (size_t linha = 0; linha < linhas; ++linha) {
       if (linha > 0) {
-        tabela->AddPaddingRow(views::TableLayout::kFixedSize, 4);
+        tabela->AddPaddingRow(views::TableLayout::kFixedSize, 2);
       }
       tabela->AddRows(1, views::TableLayout::kFixedSize);
     }
@@ -368,6 +380,8 @@ class Seletor : public views::View, public views::TextfieldController {
         u"Cor personalizada", views::style::CONTEXT_LABEL,
         views::style::STYLE_SECONDARY));
     rotulo->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    // Dentro da rolagem do diálogo a camada não é opaca.
+    rotulo->SetSubpixelRenderingEnabled(false);
 
     quadrado_ = AddChildView(std::make_unique<QuadradoSV>(base::BindRepeating(
         [](Seletor* seletor, float s, float v) {
@@ -392,6 +406,9 @@ class Seletor : public views::View, public views::TextfieldController {
     previa_ = linha->AddChildView(std::make_unique<Previa>());
     codigo_ = linha->AddChildView(std::make_unique<views::Textfield>());
     codigo_->SetDefaultWidthInChars(8);
+    codigo_->SetCornerRadius(kRaio);
+    codigo_->SetPreferredSize(
+        gfx::Size(codigo_->GetPreferredSize().width(), kAlturaControle));
     codigo_->set_controller(this);
     codigo_->GetViewAccessibility().SetName(u"Código da cor");
 

@@ -29,6 +29,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "navegador/browser/containers/espacos_dados.h"
+#include "navegador/browser/ui/apagador.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_provider_manager.h"
@@ -88,7 +89,8 @@ std::optional<SkColor> CorDominante(const SkBitmap& bitmap) {
   return SkColorSetRGB(r / total, g / total, b / total);
 }
 
-// Diferença visível entre duas cores (evita recalcular o tema por ruído).
+// Diferença visível entre duas cores (evita recalcular o tema por ruído): até
+// 2 níveis por canal nos três canais não se vê nem lado a lado.
 bool Diferentes(std::optional<SkColor> a, std::optional<SkColor> b) {
   if (a.has_value() != b.has_value()) {
     return true;
@@ -106,14 +108,14 @@ bool Diferentes(std::optional<SkColor> a, std::optional<SkColor> b) {
   return d > 6;
 }
 
-// 5 bits por canal: tons quase iguais viram a mesma cor (e reaproveitam o
-// mesmo fornecedor de cores, ver LimparFornecedoresSePreciso).
-SkColor Arredondar(SkColor cor) {
-  const auto canal = [](U8CPU v) { return std::min<U8CPU>(255, (v + 4) & ~7u); };
-  return SkColorSetRGB(canal(SkColorGetR(cor)), canal(SkColorGetG(cor)),
-                       canal(SkColorGetB(cor)));
-}
-
+// A barra leva a cor exata da página: arredondada (era pra múltiplos de 8),
+// #0F1115 virava #101018 e a emenda aparecia. A cor exata não troca o tema
+// mais vezes, porque quem segura as trocas é o Diferentes, contra a cor em
+// uso, e não a grade: vizinhas da grade diferiam 8, sempre acima do limite de
+// 6, então um ruído de 1 nível na divisa entre duas (11 e 12) já trocava tudo;
+// agora é preciso mudar mais de 6 na soma dos canais. O que cresce é o número
+// de cores diferentes possíveis, e isso o limite daqui de baixo segura.
+//
 // Cada cor da barra vira uma chave de cores da janela, e o Chromium guarda
 // um ColorProvider inteiro (milhares de cores) por chave, sem limite, até o
 // tema mudar: e a chave leva também a cor do espaço e o modo (cada aba pede
@@ -219,6 +221,16 @@ class Observador : public views::View,
   // content::WebContentsObserver:
   void DidFirstVisuallyNonEmptyPaint() override { Acordar(); }
   void DidStopLoading() override { Acordar(); }
+  // A página caiu: a tela que aparece é a do navegador, e a barra volta ao
+  // tom neutro. Recarregar amostra de novo.
+  void PrimaryMainFrameRenderProcessGone(
+      base::TerminationStatus status) override {
+    guardadas_.erase(web_contents());
+    ++geracao_;
+    relogio_.Stop();
+    aviso_.Stop();
+    Definir(std::nullopt);
+  }
   // Navegação dentro da página (sites de uma página só): a barra muda sem
   // carregar nada.
   void DidFinishNavigation(content::NavigationHandle* navegacao) override {
@@ -231,8 +243,9 @@ class Observador : public views::View,
   // encolhe, menu aberto): o relógio volta a amostrar por um tempo.
   void DidGetUserInteraction(const blink::WebInputEvent& evento) override {
     iguais_ = 0;
-    if (!relogio_.IsRunning()) {
-      intervalo_ = kIntervaloMinimo;
+    // Espaçado, o relógio podia levar uns 6 s pra ver a mudança.
+    if (!relogio_.IsRunning() || intervalo_ > kIntervaloRapido) {
+      intervalo_ = kIntervaloRapido;
       Agendar();
     }
   }
@@ -301,6 +314,11 @@ class Observador : public views::View,
   }
 
   void Tique() {
+    // O realce do apagador não é cor da página.
+    if (apagador::Ligado(web_contents())) {
+      Agendar();
+      return;
+    }
     // Janela de fundo (a barra dela quase não aparece), tela cheia ou vídeo
     // tocando: para até um aviso (a janela ativa de novo, a saída da tela
     // cheia, o fim do vídeo). Senão o AoAmostrar decide se continua.
@@ -315,7 +333,7 @@ class Observador : public views::View,
   void Acordar() {
     intervalo_ = kIntervaloMinimo;
     iguais_ = 0;
-    if (!TelaCheia()) {
+    if (!TelaCheia() && !apagador::Ligado(web_contents())) {
       Amostrar();
     }
     Agendar();
@@ -338,9 +356,7 @@ class Observador : public views::View,
     content::RenderWidgetHostView* view =
         contents ? contents->GetRenderWidgetHostView() : nullptr;
     if (!view || !view->IsSurfaceAvailableForCopy()) {
-      std::optional<SkColor> reserva = Reserva();
-      Definir(reserva ? std::optional<SkColor>(Arredondar(*reserva))
-                      : std::nullopt);
+      Definir(Reserva());
       return;
     }
     const gfx::Size tamanho = view->GetVisibleViewportSize();
@@ -368,8 +384,12 @@ class Observador : public views::View,
     if (!cor) {
       cor = Reserva();
     }
-    if (cor) {
-      cor = Arredondar(*cor);
+    // Quase a que a aba já tinha: fica a de antes. Senão cada volta à aba
+    // guardava a cor um nível mais pra lá, e cada uma virava uma chave de
+    // cores nova no cache.
+    if (auto guardada = guardadas_.find(web_contents());
+        guardada != guardadas_.end() && !Diferentes(guardada->second, cor)) {
+      cor = guardada->second;
     }
     // Cada cor nova recolore a janela inteira. Numa amostra do relógio (a
     // página mudou sozinha: carrossel, cabeçalho animado), só troca quando
@@ -379,7 +399,7 @@ class Observador : public views::View,
       if (atual != Cores().end() && Diferentes(atual->second, cor) &&
           (!candidata_ || Diferentes(*candidata_, cor))) {
         candidata_ = cor;
-        intervalo_ = kIntervaloMinimo;
+        intervalo_ = kIntervaloRapido;
         Agendar();
         return;
       }
@@ -403,7 +423,7 @@ class Observador : public views::View,
   // Sem pixels (aba ainda não pintou): theme-color do site, ou o fundo.
   std::optional<SkColor> Reserva() {
     content::WebContents* contents = web_contents();
-    if (!contents) {
+    if (!contents || contents->IsCrashed()) {
       return std::nullopt;
     }
     // A que a aba teve da última vez vale mais que o theme-color: numa aba
@@ -416,10 +436,10 @@ class Observador : public views::View,
     if (!cor) {
       cor = contents->GetBackgroundColor();
     }
-    if (cor && SkColorGetA(*cor) < 0x80) {
-      cor.reset();  // Transparente não é cor de página.
+    if (!cor || SkColorGetA(*cor) < 0x80) {
+      return std::nullopt;  // Transparente não é cor de página.
     }
-    return cor;
+    return SkColorSetA(*cor, SK_AlphaOPAQUE);
   }
 
   void Definir(std::optional<SkColor> cor) {
@@ -445,6 +465,8 @@ class Observador : public views::View,
   // A última cor de cada aba da janela (só a chave: o ponteiro nunca é
   // usado), pra trocar de aba já com ela. Sai quando a aba sai da janela.
   std::map<const content::WebContents*, std::optional<SkColor>> guardadas_;
+  // Logo depois de a pessoa mexer, e pra confirmar uma cor nova.
+  static constexpr base::TimeDelta kIntervaloRapido = base::Milliseconds(700);
   static constexpr base::TimeDelta kIntervaloMinimo = base::Milliseconds(1500);
   static constexpr base::TimeDelta kIntervaloMaximo = base::Seconds(6);
   static constexpr int kIguaisPraParar = 2;

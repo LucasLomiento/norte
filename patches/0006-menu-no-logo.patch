@@ -1,8 +1,32 @@
 diff --git i/chrome/browser/ui/browser_command_controller.cc w/chrome/browser/ui/browser_command_controller.cc
-index 9c46985bfe..bf00fcb760 100644
+index 9c46985bfe..791b86738b 100644
 --- i/chrome/browser/ui/browser_command_controller.cc
 +++ w/chrome/browser/ui/browser_command_controller.cc
-@@ -1817,11 +1817,15 @@ void BrowserCommandController::InitCommandState() {
+@@ -149,6 +149,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension_urls.h"
++#include "navegador/browser/ui/alternador.h"
+ #include "printing/buildflags/buildflags.h"
+ #include "third_party/omnibox_proto/chrome_aim_entry_point.pb.h"
+ #include "ui/accessibility/accessibility_features.h"
+@@ -678,6 +679,15 @@ bool BrowserCommandController::ExecuteCommandWithDispositionAndContext(
+ 
+   DCHECK(IsCommandEnabled(id)) << "Invalid/disabled command " << id;
+ 
++  // navegador: por ordem de uso, com as miniaturas enquanto segura o Ctrl.
++  // Aqui, e não no switch lá de baixo: os comandos podem ir pela tabela de
++  // ações (browser_actions.cc), que não passa por ele.
++  if ((id == IDC_CYCLE_TO_NEXT_TAB || id == IDC_CYCLE_TO_PREV_TAB) &&
++      navegador::alternador::Avancar(
++          browser_, /*pra_frente=*/id == IDC_CYCLE_TO_NEXT_TAB)) {
++    return true;
++  }
++
+   return command_updater_->ExecuteCommandWithDisposition(
+       id, disposition, std::move(context), time_stamp);
+ }
+@@ -1817,11 +1827,15 @@ void BrowserCommandController::InitCommandState() {
    command_updater_->UpdateCommandEnabled(IDC_RELOAD_CLEARING_CACHE, can_reload);
  
    // Tab group commands
@@ -21,6 +45,18 @@ index 9c46985bfe..bf00fcb760 100644
    command_updater_->UpdateCommandEnabled(IDC_GROUP_UNGROUPED_TABS, true);
    command_updater_->UpdateCommandEnabled(IDC_ADD_NEW_TAB_RECENT_GROUP, true);
  
+diff --git i/chrome/browser/ui/toolbar/BUILD.gn w/chrome/browser/ui/toolbar/BUILD.gn
+index 99435e49b8..618dcdf69a 100644
+--- i/chrome/browser/ui/toolbar/BUILD.gn
++++ w/chrome/browser/ui/toolbar/BUILD.gn
+@@ -121,6 +121,7 @@ source_set("impl") {
+     ]
+ 
+     deps += [
++      "//navegador/icones/menu",  # navegador
+       "//base",
+       "//base:debugging_buildflags",
+       "//base:i18n",
 diff --git i/chrome/browser/ui/views/frame/app_menu_button.cc w/chrome/browser/ui/views/frame/app_menu_button.cc
 index 47c1558ad8..1d412bf9df 100644
 --- i/chrome/browser/ui/views/frame/app_menu_button.cc
@@ -42,7 +78,7 @@ index 47c1558ad8..1d412bf9df 100644
  }
  
 diff --git i/chrome/browser/ui/views/frame/browser_view.cc w/chrome/browser/ui/views/frame/browser_view.cc
-index bac0151e61..0577373a72 100644
+index bac0151e61..d60c5b7ef4 100644
 --- i/chrome/browser/ui/views/frame/browser_view.cc
 +++ w/chrome/browser/ui/views/frame/browser_view.cc
 @@ -4,6 +4,12 @@
@@ -58,7 +94,23 @@ index bac0151e61..0577373a72 100644
  #include <stdint.h>
  
  #include <algorithm>
-@@ -320,6 +326,8 @@
+@@ -62,6 +68,7 @@
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/profiles/profiles_state.h"
++#include "chrome/browser/search/search.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/signin/chrome_signin_helper.h"
+@@ -313,6 +320,7 @@
+ #include "extensions/common/command.h"
+ #include "media/capture/capture_switches.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/common/input/web_input_event.h"
+ #include "third_party/blink/public/common/permissions/permission_utils.h"
+ #include "ui/accessibility/ax_enums.mojom-shared.h"
+ #include "ui/accessibility/ax_node_data.h"
+@@ -320,6 +328,8 @@
  #include "ui/accessibility/platform/ax_mode_observer.h"
  #include "ui/accessibility/platform/ax_platform.h"
  #include "ui/base/accelerators/accelerator.h"
@@ -67,7 +119,7 @@ index bac0151e61..0577373a72 100644
  #include "ui/base/dragdrop/os_exchange_data.h"
  #include "ui/base/hit_test.h"
  #include "ui/base/l10n/l10n_util.h"
-@@ -2079,7 +2087,8 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
+@@ -2079,7 +2089,8 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
        GetWidget()->GetFocusManager()->ClearFocus();
      }
  
@@ -77,7 +129,7 @@ index bac0151e61..0577373a72 100644
      active_contents_view->SetWebContents(nullptr);
    }
  
-@@ -2238,7 +2247,10 @@ void BrowserView::SetContentsSize(const gfx::Size& size) {
+@@ -2238,7 +2249,10 @@ void BrowserView::SetContentsSize(const gfx::Size& size) {
  
    // If in split view, the size diff needs to be scaled by the split ratio to
    // account for the combined width of both contents views.
@@ -89,7 +141,7 @@ index bac0151e61..0577373a72 100644
      const double split_ratio = multi_contents_view_->GetSplitRatio();
      CHECK(split_ratio > 0.0 && split_ratio < 1.0);
      const double divider = multi_contents_view_->GetActiveIndex() == 0
-@@ -2434,6 +2446,9 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
+@@ -2434,6 +2448,9 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
      return;
    }
  #endif
@@ -99,7 +151,7 @@ index bac0151e61..0577373a72 100644
    if (!IsLocationBarVisible()) {
      return;
    }
-@@ -2566,6 +2581,12 @@ void BrowserView::TabDraggingStatusChanged(bool is_dragging) {
+@@ -2566,6 +2583,12 @@ void BrowserView::TabDraggingStatusChanged(bool is_dragging) {
  
  TabDragTarget* BrowserView::GetTabDragTarget(
      const gfx::Point& point_in_screen) {
@@ -112,7 +164,7 @@ index bac0151e61..0577373a72 100644
    if (ShouldDrawVerticalTabStrip()) {
      if (vertical_tab_strip_region_view_) {
        if (auto* target = vertical_tab_strip_region_view_->GetTabDragTarget(
-@@ -2580,6 +2601,13 @@ TabDragTarget* BrowserView::GetTabDragTarget(
+@@ -2580,6 +2603,13 @@ TabDragTarget* BrowserView::GetTabDragTarget(
        return target;
      }
    }
@@ -126,7 +178,27 @@ index bac0151e61..0577373a72 100644
    if (multi_contents_view_->IsInSplitView() ||
        !multi_contents_view_->IsDragAndDropEnabled()) {
      return nullptr;
-@@ -3106,6 +3134,10 @@ bool BrowserView::IsBookmarkBarVisible() const {
+@@ -3056,7 +3086,18 @@ void BrowserView::OnWidgetWindowModalVisibilityChanged(views::Widget* widget,
+ #if !BUILDFLAG(IS_MAC)
+   // MacOS does not need views window scrim. We use sheets to show window modals
+   // (-[NSWindow beginSheet:]), which natively draw a scrim.
+-  window_scrim_view_->SetVisible(visible);
++  // navegador: com duas janelas modais (as Configurações e um diálogo por cima
++  // delas), o escurecido só sai com a última.
++  const bool alguma =
++      visible ||
++      std::ranges::any_of(
++          views::Widget::GetAllOwnedWidgets(widget->GetNativeView()),
++          [](views::Widget* outra) {
++            return outra->IsVisible() && outra->widget_delegate() &&
++                   outra->widget_delegate()->GetModalType() ==
++                       ui::mojom::ModalType::kWindow;
++          });
++  window_scrim_view_->SetVisible(alguma);
+ #endif
+ }
+ 
+@@ -3106,6 +3147,10 @@ bool BrowserView::IsBookmarkBarVisible() const {
            WindowFeatureController::WindowFeature::kFeatureBookmarkBar)) {
      return false;
    }
@@ -137,7 +209,7 @@ index bac0151e61..0577373a72 100644
    if (!bookmark_bar_view_) {
      return false;
    }
-@@ -3159,7 +3191,7 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3159,7 +3204,7 @@ bool BrowserView::IsToolbarVisible() const {
                WindowFeatureController::WindowFeature::kFeatureToolbar) ||
            WindowFeatureController::From(browser_)->SupportsWindowFeature(
                WindowFeatureController::WindowFeature::kFeatureLocationBar)) &&
@@ -146,7 +218,7 @@ index bac0151e61..0577373a72 100644
  }
  
  bool BrowserView::IsToolbarShowing() const {
-@@ -3282,6 +3314,10 @@ void BrowserView::UserChangedTheme(BrowserThemeChangeType theme_change_type) {
+@@ -3282,6 +3327,10 @@ void BrowserView::UserChangedTheme(BrowserThemeChangeType theme_change_type) {
  }
  
  void BrowserView::ShowAppMenu() {
@@ -157,7 +229,7 @@ index bac0151e61..0577373a72 100644
    auto* control = ToolbarButtonProvider::From(browser_)->GetAppMenuControl();
    if (!control) {
      return;
-@@ -3346,6 +3382,14 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3346,6 +3395,14 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return result;
    }
  
@@ -172,7 +244,7 @@ index bac0151e61..0577373a72 100644
    int id;
    if (!FindCommandIdForAccelerator(accelerator, &id)) {
      // |accelerator| is not a browser command, it may be handled by ash (e.g.
-@@ -3381,6 +3425,23 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3381,6 +3438,23 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
  
  void BrowserView::PreHandleDragUpdate(const content::DropData& drop_data,
                                        const gfx::PointF& point) {
@@ -196,7 +268,7 @@ index bac0151e61..0577373a72 100644
    if (multi_contents_view_->IsDragAndDropEnabled()) {
      // Read the split state from the active tab because when BrowserView is in
      // full screen it may not be rendering a split, even though the active tab
-@@ -3397,6 +3458,10 @@ void BrowserView::PreHandleDragUpdate(const content::DropData& drop_data,
+@@ -3397,6 +3471,10 @@ void BrowserView::PreHandleDragUpdate(const content::DropData& drop_data,
  }
  
  void BrowserView::PreHandleDragExit() {
@@ -207,7 +279,40 @@ index bac0151e61..0577373a72 100644
    if (multi_contents_view_->IsDragAndDropEnabled()) {
      multi_contents_view_->drop_target_controller().OnWebContentsDragExit();
    }
-@@ -3590,8 +3655,10 @@ void BrowserView::OnSplitTabChanged(const SplitTabChange& change) {
+@@ -3413,6 +3491,32 @@ bool BrowserView::HandleKeyboardEvent(const NativeWebKeyboardEvent& event) {
+     return true;
+   }
+ 
++  // navegador: na escolha da divisão o foco fica na lista das abas. Uma letra
++  // vai pra barra de endereço, como numa nova aba.
++  if (event.GetType() == blink::WebInputEvent::Type::kChar &&
++      event.text[0] > u' ' && event.text[0] != 0x7F &&
++      !(event.GetModifiers() & (blink::WebInputEvent::kControlKey |
++                                blink::WebInputEvent::kAltKey |
++                                blink::WebInputEvent::kMetaKey))) {
++    content::WebContents* const pagina = GetActiveWebContents();
++    LocationBar* const barra = GetLocationBar();
++    if (pagina && barra && barra->GetOmniboxView() &&
++        search::IsSplitViewNewTabPage(pagina->GetVisibleURL())) {
++      // Digitando rápido, mais letras já estavam a caminho da página quando a
++      // primeira levou o foco: entram depois dela, sem apagar.
++      if (LocationBarView* const vista = GetLocationBarView();
++          vista && vista->omnibox_view() && vista->omnibox_view()->HasFocus()) {
++        vista->omnibox_view()->InsertOrReplaceText(
++            std::u16string(1, event.text[0]));
++        return true;
++      }
++      SetFocusToLocationBar(/*is_user_initiated=*/true);
++      barra->GetOmniboxView()->SetUserText(
++          std::u16string(1, event.text[0]), /*update_popup=*/true);
++      return true;
++    }
++  }
++
+   return unhandled_keyboard_event_handler_.HandleKeyboardEvent(
+       event, GetFocusManager());
+ }
+@@ -3590,8 +3694,10 @@ void BrowserView::OnSplitTabChanged(const SplitTabChange& change) {
        const tabs::TabInterface* active_tab =
            browser_->GetTabStripModel()->GetActiveTab();
  
@@ -219,7 +324,7 @@ index bac0151e61..0577373a72 100644
        }
        break;
      }
-@@ -4417,15 +4484,17 @@ void BrowserView::ShowSplitView(bool focus_active_view) {
+@@ -4417,15 +4523,17 @@ void BrowserView::ShowSplitView(bool focus_active_view) {
  
    std::vector<tabs::TabInterface*> split_tabs = split_data->ListTabs();
  
@@ -242,7 +347,7 @@ index bac0151e61..0577373a72 100644
  
    // Set focus to the active contents avoid reentrency when setting the web
    // contents within MultiContentsView. See crbug.com/458189541 and
-@@ -4465,19 +4534,20 @@ void BrowserView::UpdateActiveTabInSplitView() {
+@@ -4465,19 +4573,20 @@ void BrowserView::UpdateActiveTabInSplitView() {
    // When active tab changes inside a split, it's generally due to focus change.
    // However, there are cases where inactive tab can be activated without a
    // focus change e.g. using tab shortcuts and in these cases update focus.
@@ -266,7 +371,7 @@ index bac0151e61..0577373a72 100644
  }
  
  void BrowserView::UpdateTabModalDialogHost() {
-@@ -4523,14 +4593,8 @@ void BrowserView::MaybeUpdateStoredFocusForWebContents(
+@@ -4523,14 +4632,8 @@ void BrowserView::MaybeUpdateStoredFocusForWebContents(
  }
  
  std::vector<ContentsWebView*> BrowserView::GetAllVisibleContentsWebViews() {
@@ -283,11 +388,58 @@ index bac0151e61..0577373a72 100644
  }
  
  void BrowserView::RevealTopContainerIfNeeded() {
+diff --git i/chrome/browser/ui/views/tab_search_bubble_host.cc w/chrome/browser/ui/views/tab_search_bubble_host.cc
+index 350220b587..e11daad5bd 100644
+--- i/chrome/browser/ui/views/tab_search_bubble_host.cc
++++ w/chrome/browser/ui/views/tab_search_bubble_host.cc
+@@ -34,6 +34,7 @@
+ #include "components/prefs/pref_service.h"
+ #include "components/saved_tab_groups/public/features.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "navegador/browser/ui/paleta.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/compositor/compositor.h"
+ #include "ui/gfx/paint_vector_icon.h"
+@@ -184,6 +185,12 @@ bool TabSearchBubbleHost::ShowTabSearchBubble(
+   TRACE_EVENT0("ui", "TabSearchBubbleHost::ShowTabSearchBubble");
+   base::trace_event::EmitNamedTrigger("show-tab-search-bubble");
+ 
++  // navegador: a lupa da lateral, o menu e o atalho abrem a Paleta (o balão
++  // não cabe na lateral). Em janela de app, segue o do Chromium.
++  if (navegador::paleta::Abrir(browser_window_interface_)) {
++    return true;
++  }
++
+   if (webui_bubble_manager_->GetBubbleWidget()) {
+     return false;
+   }
 diff --git i/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc w/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
-index a0f701fc3b..86ae0ebcf2 100644
+index a0f701fc3b..9441e57f74 100644
 --- i/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
 +++ w/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
-@@ -38,6 +38,13 @@ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(
+@@ -4,6 +4,9 @@
+ 
+ #include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.h"
+ 
++#include <optional>
++
++#include "base/functional/bind.h"
+ #include "base/time/time.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/actions/chrome_action_id.h"
+@@ -25,7 +28,11 @@
+ #include "components/prefs/pref_service.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/image_model.h"
++#include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
++#include "ui/gfx/image/image_skia_operations.h"
++#include "ui/gfx/paint_vector_icon.h"
+ #include "ui/views/actions/action_view_controller.h"
+ #include "ui/views/controls/button/label_button.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+@@ -38,6 +45,52 @@ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(
      VerticalTabStripTopContainer,
      kToggleVerticalTabsExpandOnHoverElementId);
  
@@ -296,12 +448,51 @@ index a0f701fc3b..86ae0ebcf2 100644
 +// navegador/browser/containers/espacos_dados.cc, `kMostrarNaBordaPref`).
 +constexpr char kNavegadorMostrarNaBordaPref[] =
 +    "navegador.lateral.mostrar_na_borda";
++
++// navegador: o logo do cabeçalho, sem a margem do desenho. Ela é de 1/4 de cada
++// lado, pra conviver com os outros ícones, e no tamanho deles sobravam 8 px de
++// agulha em cima de uma coluna de favicons de 16. Desenha no dobro e corta a
++// margem: 16 px úteis, na mesma coluna.
++class BotaoDoLogo : public TopContainerButton {
++  METADATA_HEADER(BotaoDoLogo, TopContainerButton)
++
++ public:
++  BotaoDoLogo() { SetHorizontalAlignment(gfx::ALIGN_CENTER); }
++
++  // views::LabelButton:
++  void SetImageModel(ButtonState state,
++                     const std::optional<ui::ImageModel>& imagem) override {
++    if (!imagem || !imagem->IsVectorIcon()) {
++      TopContainerButton::SetImageModel(state, imagem);
++      return;
++    }
++    const ui::VectorIconModel icone = imagem->GetVectorIcon();
++    TopContainerButton::SetImageModel(
++        state,
++        ui::ImageModel::FromImageGenerator(
++            base::BindRepeating(&BotaoDoLogo::SemMargem, icone),
++            gfx::Size(icone.icon_size(), icone.icon_size())));
++  }
++
++ private:
++  static gfx::ImageSkia SemMargem(const ui::VectorIconModel& icone,
++                                  const ui::ColorProvider* cores) {
++    const int lado = icone.icon_size();
++    return gfx::ImageSkiaOperations::ExtractSubset(
++        gfx::CreateVectorIcon(*icone.vector_icon(), 2 * lado,
++                              icone.color().ResolveToSkColor(cores)),
++        gfx::Rect(lado / 2, lado / 2, lado, lado));
++  }
++};
++
++BEGIN_METADATA(BotaoDoLogo)
++END_METADATA
 +}  // namespace
 +
  VerticalTabStripTopContainer::VerticalTabStripTopContainer(
      tabs::VerticalTabStripStateController* state_controller,
      actions::ActionItem* root_action_item,
-@@ -142,8 +149,9 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+@@ -142,8 +195,9 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
    // orientation in order to have smooth transition during animation.
    if (!keep_horizontal_layout &&
        (combo_button_width >= available_width ||
@@ -313,7 +504,7 @@ index a0f701fc3b..86ae0ebcf2 100644
      combo_button_orientation_ = views::LayoutOrientation::kVertical;
      int current_y = 0;
  
-@@ -218,6 +226,10 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+@@ -218,6 +272,10 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
      }
  
      host_size.SetToMax(gfx::Size(0, current_y));
@@ -324,30 +515,38 @@ index a0f701fc3b..86ae0ebcf2 100644
    } else {
      // If the vertical tab strip is uncollapsed, then lay out the buttons
      // horizontally. The exact y-level of the buttons depends on if they can lay
-@@ -259,9 +271,13 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+@@ -259,9 +317,20 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
      }
  
      int current_y = 0;
 +    int depois_do_logo = left_alignment;
      if (collapse_button_) {
-+      // navegador: 2 px pra dentro, o logo na coluna dos favicons das abas
-+      // (o nome do espaço fica onde estava).
-+      constexpr int kRecuoDoLogo = 2;
-       const gfx::Size pref_size = collapse_button_->GetPreferredSize();
+-      const gfx::Size pref_size = collapse_button_->GetPreferredSize();
 -      gfx::Rect bounds(left_alignment,
++      // navegador: o cabeçalho nas colunas das abas, medido na janela (a
++      // lateral começa em 8). Favicons de 16 a 32: o botão de 28 vai de 10 a
++      // 38, com o logo e o realce redondo no mesmo centro, 24. Títulos em 40:
++      // o nome do espaço tem 8 de margem por dentro e começa em 33, fora da
++      // agulha, com o texto em 41. Um botão de 32, como os outros, encostava o
++      // realce no nome.
++      constexpr int kRecuoDoLogo = 2;
++      constexpr int kInicioDoTitulo = 25;
++      const int lado = GetLayoutConstant(
++          LayoutConstant::kVerticalTabStripTopContainerButtonSize);
++      const gfx::Size pref_size(lado, lado);
 +      gfx::Rect bounds(left_alignment + kRecuoDoLogo,
                         std::max(0, y_baseline - pref_size.height() / 2),
                         pref_size.width(), pref_size.height());
        layout.child_layouts.emplace_back(collapse_button_.get(),
-@@ -270,6 +286,7 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+@@ -270,6 +339,7 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
            bounds.bottom() +
            GetLayoutConstant(
                LayoutConstant::kVerticalTabStripCollapsedVerticalPadding);
-+      depois_do_logo = bounds.right() - kRecuoDoLogo;
++      depois_do_logo = left_alignment + kInicioDoTitulo;
      }
  
      const int horizontal_padding =
-@@ -307,6 +324,22 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+@@ -307,6 +377,22 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
        }
        layout.child_layouts.emplace_back(combo_button_.get(), visible, bounds);
      }
@@ -355,7 +554,7 @@ index a0f701fc3b..86ae0ebcf2 100644
 +    // navegador: o nome do espaço ocupa o meio do cabeçalho.
 +    if (titulo_do_espaco_) {
 +      const int altura = titulo_do_espaco_->GetPreferredSize().height();
-+      const int x = depois_do_logo + 2;
++      const int x = depois_do_logo;
 +      const int fim =
 +          layout_width - (hide_combo_button ? 0 : combo_button_width);
 +      const int largura = fim - 2 - x;
@@ -370,7 +569,18 @@ index a0f701fc3b..86ae0ebcf2 100644
    }
  
    layout.host_size = host_size;
-@@ -331,6 +364,15 @@ views::LabelButton* VerticalTabStripTopContainer::AddChildButtonFor(
+@@ -316,8 +402,9 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+ 
+ views::LabelButton* VerticalTabStripTopContainer::AddChildButtonFor(
+     actions::ActionId action_id) {
++  // navegador: o único botão criado aqui é o do logo.
+   std::unique_ptr<TopContainerButton> container_button =
+-      std::make_unique<TopContainerButton>();
++      std::make_unique<BotaoDoLogo>();
+   actions::ActionItem* action_item =
+       actions::ActionManager::Get().FindAction(action_id, root_action_item_);
+   CHECK(action_item);
+@@ -331,6 +418,15 @@ views::LabelButton* VerticalTabStripTopContainer::AddChildButtonFor(
    return container_button_ptr;
  }
  
@@ -386,7 +596,7 @@ index a0f701fc3b..86ae0ebcf2 100644
  TabStripComboButton* VerticalTabStripTopContainer::GetComboButton() {
    return combo_button_.get();
  }
-@@ -347,6 +389,11 @@ bool VerticalTabStripTopContainer::IsPositionInWindowCaption(
+@@ -347,6 +443,11 @@ bool VerticalTabStripTopContainer::IsPositionInWindowCaption(
      return false;
    }
  
@@ -398,7 +608,7 @@ index a0f701fc3b..86ae0ebcf2 100644
    return true;
  }
  
-@@ -365,10 +412,18 @@ void VerticalTabStripTopContainer::ShowContextMenuForViewImpl(
+@@ -365,10 +466,18 @@ void VerticalTabStripTopContainer::ShowContextMenuForViewImpl(
      context_menu_runner_.reset();
  
      context_menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
@@ -419,7 +629,7 @@ index a0f701fc3b..86ae0ebcf2 100644
      context_menu_model_->SetElementIdentifierAt(
          context_menu_model_->GetItemCount() - 1,
          kToggleVerticalTabsExpandOnHoverElementId);
-@@ -401,13 +456,15 @@ void VerticalTabStripTopContainer::ShowContextMenuForViewImpl(
+@@ -401,13 +510,15 @@ void VerticalTabStripTopContainer::ShowContextMenuForViewImpl(
  
  bool VerticalTabStripTopContainer::IsCommandIdChecked(int command_id) const {
    if (command_id == IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER) {
@@ -437,7 +647,7 @@ index a0f701fc3b..86ae0ebcf2 100644
      return true;
    }
    return false;
-@@ -416,6 +473,15 @@ bool VerticalTabStripTopContainer::IsCommandIdEnabled(int command_id) const {
+@@ -416,6 +527,15 @@ bool VerticalTabStripTopContainer::IsCommandIdEnabled(int command_id) const {
  void VerticalTabStripTopContainer::ExecuteCommand(int command_id,
                                                    int event_flags) {
    if (command_id == IDC_TOGGLE_VERTICAL_TABS_EXPAND_ON_HOVER) {
@@ -517,10 +727,19 @@ index d459bef093..7f35cfe95b 100644
    // Closes the menu if it is open, otherwise does nothing.
    void CloseMenu();
 diff --git i/chrome/browser/ui/views/toolbar/toolbar_view.cc w/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 92f0a46aa4..16a5d04eb6 100644
+index 92f0a46aa4..0cdd4128bb 100644
 --- i/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ w/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -215,7 +215,7 @@ auto& GetViewCommandMap() {
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ 
++#include "navegador/browser/ui/luz_do_espaco.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <utility>
+@@ -215,7 +217,7 @@ auto& GetViewCommandMap() {
    return kViewCommandMap;
  }
  
@@ -529,7 +748,7 @@ index 92f0a46aa4..16a5d04eb6 100644
  constexpr int kLargeSpaceBetweenButtons = 6;
  constexpr int kInsideBorderAroundGlicButtons = 2;
  constexpr int kGlicButtonMargin = 5;
-@@ -260,12 +260,25 @@ bool IsPositionInWindowCaptionForView(const views::View* view,
+@@ -260,12 +262,25 @@ bool IsPositionInWindowCaptionForView(const views::View* view,
  }
  
  void SetRefreshMargins(views::View* button, bool expanded) {
@@ -561,7 +780,22 @@ index 92f0a46aa4..16a5d04eb6 100644
  }
  
  }  // namespace
-@@ -424,7 +437,9 @@ void ToolbarView::Init() {
+@@ -367,10 +382,10 @@ void ToolbarView::Init() {
+   }
+ 
+   if (display_mode_ == DisplayMode::kNormal) {
+-    SetBackground(std::make_unique<CustomCornersBackground>(
+-        *this, *browser_view_,
+-        /*primary_color=*/CustomCornersBackground::ToolbarTheme(),
+-        /*corner_color=*/CustomCornersBackground::FrameTheme()));
++    // navegador: o mesmo fundo, com a luz do espaço no canto
++    // (navegador/browser/ui/luz_do_espaco.h).
++    SetBackground(
++        navegador::luz_do_espaco::FundoDaBarra(*this, *browser_view_));
+   } else if (display_mode_ == DisplayMode::kCustomTab) {
+     custom_tab_bar_ =
+         AddChildView(std::make_unique<CustomTabBarView>(browser_view_, this));
+@@ -424,7 +439,9 @@ void ToolbarView::Init() {
    }
  
    std::unique_ptr<MediaToolbarButtonView> media_button;
@@ -572,7 +806,7 @@ index 92f0a46aa4..16a5d04eb6 100644
    if (!features::IsWebUIMediaButtonEnabled()) {
      media_button = std::make_unique<MediaToolbarButtonView>(
          browser_view_, std::make_unique<MediaToolbarButtonContextualMenu>(
-@@ -602,6 +617,9 @@ void ToolbarView::Init() {
+@@ -602,6 +619,9 @@ void ToolbarView::Init() {
      bool show_avatar_toolbar_button =
          AvatarToolbarButtonInterface::CanShowForProfile(browser_->GetProfile());
      avatar_->SetVisible(show_avatar_toolbar_button);
@@ -582,7 +816,7 @@ index 92f0a46aa4..16a5d04eb6 100644
    }
  
    // Only manage the overflow button when there are at least some views
-@@ -623,6 +641,8 @@ void ToolbarView::Init() {
+@@ -623,6 +643,8 @@ void ToolbarView::Init() {
          l10n_util::GetStringUTF16(IDS_APPMENU_TOOLTIP));
      app_menu_button->SetID(VIEW_ID_APP_MENU);
      app_menu_button_ = AddChildView(std::move(app_menu_button));
@@ -591,7 +825,7 @@ index 92f0a46aa4..16a5d04eb6 100644
    }
  
    if (base::FeatureList::IsEnabled(contextual_tasks::kContextualTasks) &&
-@@ -1797,7 +1817,8 @@ void ToolbarView::LayoutCommon() {
+@@ -1797,7 +1819,8 @@ void ToolbarView::LayoutCommon() {
  
    if (toolbar_divider_ && extensions_container_) {
      views::ManualLayoutUtil(layout_manager_)

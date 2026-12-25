@@ -770,19 +770,20 @@ index 4eb92203f6..a0c7156964 100644
      collapse_action->SetEnabled(ShouldDisplayVerticalTabs());
    }
 diff --git i/chrome/browser/ui/toolbar/app_menu_model.cc w/chrome/browser/ui/toolbar/app_menu_model.cc
-index 8a1d52f8b1..b728da2b2d 100644
+index 8a1d52f8b1..b7573e9355 100644
 --- i/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ w/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "chrome/browser/ui/toolbar/app_menu_model.h"
  
 +#include "navegador/browser/ui/containers/containers_ui.h"
++#include "navegador/icones/menu/vector_icons.h"
 +
  #include <algorithm>
  #include <cmath>
  #include <memory>
-@@ -1078,26 +1080,7 @@ void ToolsMenuModel::Build(BrowserWindowInterface* browser) {
+@@ -1078,26 +1081,7 @@ void ToolsMenuModel::Build(BrowserWindowInterface* browser) {
        this, IDC_NAME_WINDOW, IDS_NAME_WINDOW,
        features::IsRoundedIconsEnabled() ? kWebAssetIcon : kNameWindowOldIcon);
  
@@ -810,7 +811,7 @@ index 8a1d52f8b1..b728da2b2d 100644
  
    if (CustomizeChromePageHandler::IsSupported(
            NtpCustomBackgroundServiceFactory::GetForProfile(
-@@ -1300,6 +1283,15 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
+@@ -1300,6 +1284,15 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
    LogMenuMetrics(command_id);
  
    switch (command_id) {
@@ -826,7 +827,7 @@ index 8a1d52f8b1..b728da2b2d 100644
      case IDC_SHOW_BOOKMARK_SIDE_PANEL:
      case IDC_SHOW_HISTORY_CLUSTERS_SIDE_PANEL:
      case IDC_SHOW_READING_MODE:
-@@ -2077,6 +2069,10 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
+@@ -2077,6 +2070,10 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
            IncognitoModePrefs::IncognitoModeType::kStandard);
      case kOtherDeviceTabsMenuPlaceholder:
        return base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu);
@@ -837,7 +838,7 @@ index 8a1d52f8b1..b728da2b2d 100644
      default:
        return chrome::IsCommandEnabled(browser_, command_id);
    }
-@@ -2099,6 +2095,16 @@ bool AppMenuModel::GetAcceleratorForCommandId(
+@@ -2099,6 +2096,16 @@ bool AppMenuModel::GetAcceleratorForCommandId(
                                                   accelerator);
    }
  
@@ -854,7 +855,7 @@ index 8a1d52f8b1..b728da2b2d 100644
    // Reading mode uses different command IDs for different ways of opening
    // it, so adjust to use the command ID for the keyboard shortcut to grab
    // the proper accelerator.
-@@ -2199,6 +2205,21 @@ void AppMenuModel::Build() {
+@@ -2199,6 +2206,21 @@ void AppMenuModel::Build() {
      }
    }
  
@@ -876,20 +877,20 @@ index 8a1d52f8b1..b728da2b2d 100644
    AddSeparator(ui::NORMAL_SEPARATOR);
  
  #if !BUILDFLAG(IS_CHROMEOS)
-@@ -2245,6 +2266,12 @@ void AppMenuModel::Build() {
+@@ -2245,6 +2267,12 @@ void AppMenuModel::Build() {
      SetElementIdentifierAt(
          GetIndexOfCommandId(kRecentTabsMenuPlaceholder).value(),
          kHistoryMenuItem);
 +    // navegador: a Memória, logo depois do histórico.
 +    AddItemWithIcon(kNavegadorMemoria, u"Memória",
 +                    ui::ImageModel::FromVectorIcon(
-+                        vector_icons::kSearchIcon,
++                        navegador::icones_menu::kBookTextIcon,
 +                        ui::kColorMenuIcon,
 +                        ui::SimpleMenuModel::kDefaultIconSize));
  
      if (base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu)) {
        sub_menus_.push_back(std::make_unique<OtherDeviceTabsSubMenuModel>(
-@@ -2279,7 +2306,10 @@ void AppMenuModel::Build() {
+@@ -2279,7 +2307,10 @@ void AppMenuModel::Build() {
          kBookmarksMenuItem);
    }
  
@@ -1030,7 +1031,7 @@ index 1c5647608d..59c2172102 100644
  
    if (chrome::CanOpenTaskManager()) {
 diff --git i/chrome/browser/ui/views/tabs/common/tab_strip_view.cc w/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 389a8bc29f..06aa70dee7 100644
+index 389a8bc29f..52ceea0665 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 @@ -42,6 +42,7 @@
@@ -1055,3 +1056,57 @@ index 389a8bc29f..06aa70dee7 100644
    if (orientation_ == TabStripOrientation::kHorizontal) {
      unpinned_tab_scroll_type_recorder_ =
          std::make_unique<tabs::UnpinnedTabScrollTypeRecorder>(
+@@ -909,11 +917,13 @@ void TabStripView::EnsureViewsVisibleInViewportPostLayout(
+ 
+   gfx::Rect combined_bounds;
+   bool has_valid_views = false;
++  bool crescendo = false;  // navegador: ver o fim desta função.
+ 
+   for (views::View* view : {target_views_tracker_->primary_view(),
+                             target_views_tracker_->secondary_view()}) {
+     if (view && Contains(view) && scroll_view->contents()->Contains(view)) {
+       gfx::Rect view_bounds = GetBoundsInScrollViewContents(view, scroll_view);
++      crescendo |= view->height() < view_bounds.height();
+       if (!has_valid_views) {
+         combined_bounds = view_bounds;
+         has_valid_views = true;
+@@ -1010,6 +1020,16 @@ void TabStripView::EnsureViewsVisibleInViewportPostLayout(
+         &TabStripView::EnsureViewsVisibleInViewportPostLayout,
+         base::Unretained(this)));
+     scroll_view->InvalidateLayout();
++  } else if (is_vertical && crescendo) {
++    // navegador: a aba já cabe na tela, mas ela e a lista ainda crescem (o
++    // grupo tem 5 px embaixo da última aba). Parar aqui deixava a lista a 5 px
++    // do fim, com o degradê em cima da aba recém-aberta. Continua no próximo
++    // layout, que a própria animação pede.
++    DisableOverflowVisuals(scroll_view);
++    scroll_view->ScrollByOffset(scroll_offset);
++    scroll_view->RegisterPostLayoutCallback(base::BindRepeating(
++        &TabStripView::EnsureViewsVisibleInViewportPostLayout,
++        base::Unretained(this)));
+   } else {
+     // Request a final scroll to ensure the tracked views are moved beyond the
+     // overflow gradient if necessary.
+@@ -1075,7 +1095,21 @@ gfx::Rect TabStripView::GetOpaqueVisibleRectForScrollTarget(
+     const gfx::Rect& target_bounds) const {
+   gfx::Rect opaque_visible_rect = scroll_view->GetOpaqueVisibleRect();
+   if (orientation_ == TabStripOrientation::kVertical) {
+-    return opaque_visible_rect;
++    // navegador: a aba ativa para longe da ponta da lista, fora do degradê de
++    // 16 px. O GetOpaqueVisibleRect() só o desconta quando ele já está
++    // desenhado, e durante a rolagem ele está desligado: a aba parava encostada
++    // na borda e era a mais apagada da lista. No começo e no fim da lista não
++    // há degradê, e a folga é só o que houver.
++    constexpr int kFolga = 24;
++    gfx::Rect livre = scroll_view->GetVisibleRect();
++    const int em_cima = std::clamp(target_bounds.y(), 0, kFolga);
++    const int embaixo =
++        std::clamp(scroll_view->contents()->height() - target_bounds.bottom(),
++                   0, kFolga);
++    if (target_bounds.height() + em_cima + embaixo <= livre.height()) {
++      livre.Inset(gfx::Insets::TLBR(em_cima, 0, embaixo, 0));
++    }
++    return livre;
+   }
+ 
+   // `ScrollView::GetOpaqueVisibleRect()` only accounts for gradient masks

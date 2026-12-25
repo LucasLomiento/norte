@@ -13,7 +13,7 @@ Norte is a Linux browser built on Chromium, with your tabs in a sidebar, **space
 ## Features
 
 - **Tabs in a sidebar.** Hide it with `Ctrl+S`; it comes back over the page when the pointer touches the left edge.
-- **Spaces.** Each space has its own tabs, pinned sites, folders, bookmarks and color. Switch with the name at the top of the sidebar, the side buttons of your mouse over it, or `Ctrl+Alt+←/→`.
+- **Spaces.** Each space has its own tabs, pinned sites, folders, bookmarks and color. Use `Alt + Mouse 4` for the previous space and `Alt + Mouse 5` for the next. Over the sidebar, the mouse buttons work without Alt. You can also click the space name or press `Ctrl+Alt+←/→`.
 - **Containers.** Separate cookies and logins inside the same profile, like Firefox containers. A space can open its tabs in a container.
 - **Multiple profiles**, each in its own window.
 - **Ad and tracker blocker.** Uses EasyList, EasyPrivacy, EasyList Portuguese and uBlock Origin's fixes. It blocks requests, hides ad slots and repairs sites that depend on the blocked scripts. You can allow a site from its icon in the address bar.

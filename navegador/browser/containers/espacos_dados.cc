@@ -16,6 +16,7 @@
 #include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/pref_registry/pref_registry_syncable.h"
+#include "components/prefs/pref_registry.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "url/gurl.h"
@@ -188,6 +189,12 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kPreviaPref, true);
   registry->RegisterBooleanPref(kInicioHoraPref, true);
   registry->RegisterBooleanPref(kInicioDataPref, true);
+  registry->RegisterBooleanPref(kInicioContinuarPref, true);
+  registry->RegisterBooleanPref(kInicioContagemPref, true);
+  // Sem pressa: a contagem sozinha não manda regravar as preferências.
+  registry->RegisterInt64Pref(kBarradosPref, 0, PrefRegistry::LOSSY_PREF);
+  registry->RegisterBooleanPref(kAlternadorPref, true);
+  registry->RegisterDictionaryPref(kApagadosPref);
   registry->RegisterBooleanPref(kMemoriaPref, true);
   registry->RegisterIntegerPref(kMemoriaDiasPref, kMemoriaDiasPadrao);
   registry->RegisterBooleanPref(kMemoriaConversasPref, false);
@@ -451,6 +458,8 @@ const std::vector<Atalho>& Atalhos() {
   // mostrar/ocultar a lateral (Ctrl+S, no lugar do "Salvar página").
   static const base::NoDestructor<std::vector<Atalho>> atalhos(
       std::vector<Atalho>{
+          // No lugar da busca de abas do Chromium (o mesmo Ctrl+Shift+A).
+          {"paleta", u"Buscar abas, sites e comandos", "Ctrl+Shift+A"},
           {"alternar_lateral", u"Mostrar ou ocultar a lateral", "Ctrl+S"},
           {"alternar_barra", u"Mostrar ou ocultar a barra de endereço",
            "Ctrl+Shift+S"},
@@ -487,6 +496,7 @@ const std::vector<Atalho>& Atalhos() {
           {"dividir_grade", u"Dividir a tela em grade", "Ctrl+Alt+G"},
           {"desfazer_divisao", u"Desfazer a divisão da tela", "Ctrl+Alt+U"},
           {"trocar_lados", u"Trocar as abas da divisão de lado", "Ctrl+Alt+X"},
+          {"apagar_do_site", u"Apagar elementos deste site", ""},
           {"configuracoes", u"Configurações do Norte", "Ctrl+Comma"},
           {"containers", u"Gerenciar containers", ""},
       });

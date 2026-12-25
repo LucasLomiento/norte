@@ -143,7 +143,7 @@ notebook-pen chrome/app/vector_icons/notes.icon
 file-x components/vector_icons/file_download_off.icon
 save-off chrome/app/vector_icons/file_save_off.icon
 text-search components/omnibox/browser/vector_icons/find_in_page.icon
-text-search chrome/app/vector_icons/manage_search.icon
+search chrome/app/vector_icons/manage_search.icon
 scan-text chrome/app/vector_icons/text_analysis.icon
 scan-text components/vector_icons/document_scanner.icon
 text-cursor components/vector_icons/text_select_end.icon
@@ -258,8 +258,8 @@ database components/vector_icons/database.icon
 database components/vector_icons/database_off.icon
 link components/vector_icons/protocol_handler.icon
 unlink components/vector_icons/protocol_handler_off.icon
-megaphone components/vector_icons/ad.icon
-megaphone-off components/vector_icons/ad_off.icon
+shield-off components/vector_icons/ad.icon
+shield-check components/vector_icons/ad_off.icon
 eye components/vector_icons/visibility.icon
 eye ui/views/vector_icons/visibility.icon
 eye ui/views/vector_icons/visibility_filled.icon

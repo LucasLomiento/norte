@@ -17,11 +17,15 @@
 #include "base/values.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/download_prefs.h"
+#include "chrome/browser/new_tab_page/prefs/ntp_pref_names.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/pref_names.h"
+#include "components/content_settings/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "navegador/browser/ui/bloqueador.h"
 #include "ui/base/base_window.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
 #include "ui/shell_dialogs/selected_file_info.h"
@@ -46,6 +50,9 @@ constexpr const char* kPrefs[] = {
     "navegador.divisao.espaco",
     "navegador.inicio.hora",
     "navegador.inicio.data",
+    "navegador.inicio.continuar",
+    "navegador.inicio.contagem",
+    "navegador.abas.alternador",
     "navegador.janela.barra_na_tela_cheia",
     "navegador.janela.botoes",
     "navegador.janela.moldura",
@@ -61,24 +68,47 @@ constexpr const char* kPrefs[] = {
     "navegador.bloqueador.avisos_de_cookies",
     "navegador.estilos.css",
     "navegador.estilos.escuro",
+    "navegador.estilos.apagados",
     // As opções da Memória (o que ela guardou fica nesta máquina).
     "navegador.memoria.ligada",
     "navegador.memoria.dias",
     "navegador.memoria.conversas",
     "navegador.memoria.fora.sites",
     "navegador.memoria.fora.containers",
+    // As do Chromium que as Configurações do Norte mostram.
+    ntp_prefs::kNtpShortcutsVisible,
+    ntp_prefs::kNtpCustomLinksVisible,
+    // Os atalhos criados na nova aba (ntp_tiles, que não deixa usar as
+    // constantes de fora).
+    "custom_links.initialized",
+    "custom_links.list",
+    prefs::kBrowserColorScheme,
+    prefs::kRestoreOnStartup,
+    prefs::kURLsToRestoreOnStartup,
+    prefs::kCtrlTabMru,
+    prefs::kSearchSuggestEnabled,
+    prefs::kCookieControlsMode,
+    prefs::kHttpsOnlyModeEnabled,
+    prefs::kWebRTCIPHandlingPolicy,
 };
+
+// O bloqueador é a configuração "Anúncios" do Chromium, não uma pref.
+constexpr char kBloqueador[] = "navegador.bloqueador.ligado";
 
 // As opções que valem pro navegador inteiro (Local State: lidas antes de o
 // perfil abrir, ver sem_ia.h), no mesmo arquivo.
 constexpr const char* kPrefsLocais[] = {
     "navegador.congelar_outros_espacos",
+    "navegador.outros_espacos_na_visita",
     "navegador.rolagem_com_o_meio",
+    prefs::kDnsOverHttpsMode,
+    prefs::kDnsOverHttpsTemplates,
 };
 
 constexpr int kVersao = 1;
 
-std::string Montar(PrefService* prefs) {
+std::string Montar(Profile* perfil) {
+  PrefService* const prefs = perfil->GetPrefs();
   base::DictValue valores;
   auto juntar = [&valores](PrefService* origem, const char* nome) {
     if (const PrefService::Preference* pref =
@@ -92,6 +122,7 @@ std::string Montar(PrefService* prefs) {
   for (const char* nome : kPrefsLocais) {
     juntar(g_browser_process->local_state(), nome);
   }
+  valores.Set(kBloqueador, bloqueador::Ligado(perfil));
   base::DictValue arquivo;
   arquivo.Set("norte", kVersao);
   arquivo.Set("prefs", std::move(valores));
@@ -102,7 +133,7 @@ std::string Montar(PrefService* prefs) {
 
 // Aplica o que o arquivo tem e estas versões conhecem. Devolve quantas
 // opções entraram, ou nada se o arquivo não é do Norte.
-std::optional<int> Aplicar(PrefService* prefs, const std::string& texto) {
+std::optional<int> Aplicar(Profile* perfil, const std::string& texto) {
   std::optional<base::Value> json =
       base::JSONReader::Read(texto, base::JSON_PARSE_RFC);
   const base::DictValue* arquivo = json ? json->GetIfDict() : nullptr;
@@ -112,6 +143,7 @@ std::optional<int> Aplicar(PrefService* prefs, const std::string& texto) {
   if (!valores) {
     return std::nullopt;
   }
+  PrefService* const prefs = perfil->GetPrefs();
   int aplicadas = 0;
   auto aplicar = [valores, &aplicadas](PrefService* destino, const char* nome) {
     const base::Value* valor = valores->Find(nome);
@@ -127,6 +159,10 @@ std::optional<int> Aplicar(PrefService* prefs, const std::string& texto) {
   }
   for (const char* nome : kPrefsLocais) {
     aplicar(g_browser_process->local_state(), nome);
+  }
+  if (const std::optional<bool> ligado = valores->FindBool(kBloqueador)) {
+    bloqueador::Ligar(perfil, *ligado);
+    ++aplicadas;
   }
   return aplicadas;
 }
@@ -172,7 +208,7 @@ class Arquivo : public ui::SelectFileDialog::Listener {
               [](base::FilePath caminho, std::string texto) {
                 return !texto.empty() && base::WriteFile(caminho, texto);
               },
-              caminho, Montar(perfil_->GetPrefs())),
+              caminho, Montar(perfil_.get())),
           base::BindOnce(
               [](Arquivo* eu, bool ok) {
                 eu->Terminar(ok, ok ? u"Exportado: espaços, fixados, "
@@ -194,7 +230,7 @@ class Arquivo : public ui::SelectFileDialog::Listener {
         base::BindOnce(
             [](Arquivo* eu, std::string texto) {
               std::optional<int> aplicadas =
-                  eu->perfil_ ? Aplicar(eu->perfil_->GetPrefs(), texto)
+                  eu->perfil_ ? Aplicar(eu->perfil_.get(), texto)
                               : std::nullopt;
               eu->Terminar(
                   aplicadas.has_value(),

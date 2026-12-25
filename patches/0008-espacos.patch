@@ -1,3 +1,221 @@
+diff --git i/chrome/browser/extensions/api/sessions/sessions_api.cc w/chrome/browser/extensions/api/sessions/sessions_api.cc
+index daab83ffc4..9a81f99173 100644
+--- i/chrome/browser/extensions/api/sessions/sessions_api.cc
++++ w/chrome/browser/extensions/api/sessions/sessions_api.cc
+@@ -379,6 +379,17 @@ ExtensionFunction::ResponseAction SessionsGetRecentlyClosedFunction::Run() {
+           break;
+         }
+       }
++    } else if (entry->type == sessions::tab_restore::Type::SPLIT) {
++      // navegador: as abas da divisão, uma a uma, como as do grupo. A divisão
++      // inteira caía no NOTREACHED do CreateSessionModelHelper e levava o
++      // navegador junto.
++      for (const auto& tab :
++           static_cast<const sessions::tab_restore::Split&>(*entry).tabs) {
++        if (result_.size() >= max_results_) {
++          break;
++        }
++        result_.push_back(CreateSessionModel(*tab));
++      }
+     } else {
+       if (result_.size() < max_results_) {
+         result_.push_back(CreateSessionModel(*entry));
+diff --git i/chrome/browser/sessions/session_restore_delegate.cc w/chrome/browser/sessions/session_restore_delegate.cc
+index cf92997e44..ded1532253 100644
+--- i/chrome/browser/sessions/session_restore_delegate.cc
++++ w/chrome/browser/sessions/session_restore_delegate.cc
+@@ -7,17 +7,40 @@
+ #include <stddef.h>
+ 
+ #include <array>
++#include <map>
+ #include <utility>
+ 
+ #include "base/compiler_specific.h"
++#include "base/functional/bind.h"
++#include "base/memory/weak_ptr.h"
+ #include "base/metrics/field_trial.h"
++#include "base/no_destructor.h"
+ #include "base/strings/string_util.h"
++#include "base/task/cancelable_task_tracker.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/performance_manager/public/background_tab_loading_policy.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/sessions/session_restore_stats_collector.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/common/url_constants.h"
++#include "components/favicon/content/content_favicon_driver.h"
++#include "components/history/core/browser/history_service.h"
++#include "components/keyed_service/core/service_access_type.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/permission_controller.h"
++#include "content/public/browser/permission_descriptor_util.h"
+ #include "content/public/browser/web_contents.h"
++#include "navegador/browser/containers/espacos_dados.h"
++#include "navegador/browser/sem_ia/sem_ia.h"
++#include "third_party/blink/public/common/permissions/permission_utils.h"
++#include "url/origin.h"
+ 
+ namespace {
+ 
+@@ -39,6 +62,123 @@ bool IsInternalPage(const GURL& url) {
+   return false;
+ }
+ 
++// --- navegador: as abas dos outros espaços carregam na primeira visita ------
++//
++// O Chromium põe todas as abas da sessão na fila de carga (até 20). Com vários
++// espaços, a maioria nem está à vista, e cada uma custava um processo na
++// abertura. Uma aba fora da fila é a mesma coisa que uma além do limite dele:
++// tem título e ícone na lateral e carrega sozinha quando aparece
++// (NavigationControllerImpl::SetActive), inclusive as duas metades de uma
++// divisão.
++
++// O grupo é de um espaço da pessoa que a janela da aba não está mostrando.
++bool GrupoForaDeVista(Profile* perfil,
++                      const TabStripModel& modelo,
++                      const tab_groups::TabGroupId& grupo) {
++  const std::optional<std::string> espaco =
++      navegador::espacos::EspacoDoGrupo(perfil, grupo.ToString());
++  // Sem espaço ainda (sessão antiga, o grupo do Claude voltando) ou de um
++  // temporário: quem mexe nessas abas é a extensão, que não as "visita".
++  if (!espaco ||
++      navegador::espacos::GrupoTemporario(perfil, grupo.ToString())) {
++    return false;
++  }
++  // Pelo espaço, e não pelo grupo: a sessão pode trazer dois grupos do mesmo,
++  // que a faixa junta depois. O da aba ativa vale também: é pra ele que a
++  // janela vai se nenhum grupo voltou em foco.
++  const tabs::TabInterface* ativa = modelo.GetActiveTab();
++  bool sabe_o_que_mostra = false;
++  for (const std::optional<tab_groups::TabGroupId>& mostrado :
++       {modelo.GetFocusedGroup(),
++        ativa ? ativa->GetGroup() : std::nullopt}) {
++    if (!mostrado) {
++      continue;
++    }
++    sabe_o_que_mostra = true;
++    if (*mostrado == grupo || navegador::espacos::EspacoDoGrupo(
++                                  perfil, mostrado->ToString()) == espaco) {
++      return false;
++    }
++  }
++  return sabe_o_que_mostra;
++}
++
++// E-mail, conversas: precisam estar abertas pra avisar.
++bool PodeNotificar(content::WebContents* contents) {
++  return contents->GetBrowserContext()
++             ->GetPermissionController()
++             ->GetPermissionResultForOriginWithoutContext(
++                 content::PermissionDescriptorUtil::
++                     CreatePermissionDescriptorForPermissionType(
++                         blink::PermissionType::NOTIFICATIONS),
++                 url::Origin::Create(contents->GetLastCommittedURL()))
++             .status == blink::mojom::PermissionStatus::GRANTED;
++}
++
++// `grupos`: o que já se sabe de cada grupo (a resposta é a mesma pra todas as
++// abas dele).
++bool FicaPraVisita(const SessionRestoreDelegate::RestoredTab& aba,
++                   std::map<tab_groups::TabGroupId, bool>& grupos) {
++  // As fixadas do Chromium e as sem grupo aparecem em todos os espaços.
++  if (aba.is_active() || aba.is_pinned()) {
++    return false;
++  }
++  tabs::TabInterface* tab =
++      tabs::TabInterface::MaybeGetFromContents(aba.contents());
++  const std::optional<tab_groups::TabGroupId> grupo =
++      tab ? tab->GetGroup() : std::nullopt;
++  if (!grupo) {
++    return false;
++  }
++  auto [it, novo] = grupos.try_emplace(*grupo, false);
++  if (novo) {
++    BrowserWindowInterface* janela = tab->GetBrowserWindowInterface();
++    it->second = GrupoForaDeVista(janela->GetProfile(),
++                                  *janela->GetTabStripModel(), *grupo);
++  }
++  return it->second && !PodeNotificar(aba.contents());
++}
++
++// O ícone da aba que fica sem carregar vem do banco de favicons (as da fila
++// recebem o delas em ScheduleLoadForRestoredTabs).
++void BuscarIcone(content::WebContents* contents) {
++  if (auto* favicon =
++          favicon::ContentFaviconDriver::FromWebContents(contents)) {
++    favicon->FetchFavicon(favicon->GetActiveURL(), /*is_same_document=*/false);
++  }
++}
++
++// E o título, do histórico, quando a sessão não o tem (as gravadas antes do
++// SessionTabHelper::TitleWasSet): senão a lateral mostraria o endereço.
++void BuscarTitulo(content::WebContents* contents) {
++  content::NavigationEntry* entrada =
++      contents->GetController().GetLastCommittedEntry();
++  if (!entrada || !entrada->GetTitle().empty()) {
++    return;
++  }
++  history::HistoryService* historico = HistoryServiceFactory::GetForProfile(
++      Profile::FromBrowserContext(contents->GetBrowserContext()),
++      ServiceAccessType::EXPLICIT_ACCESS);
++  if (!historico) {
++    return;
++  }
++  static base::NoDestructor<base::CancelableTaskTracker> pedidos;
++  historico->QueryURL(
++      entrada->GetURL(),
++      base::BindOnce(
++          [](base::WeakPtr<content::WebContents> aba,
++             history::QueryURLResult achado) {
++            content::NavigationEntry* atual =
++                aba ? aba->GetController().GetLastCommittedEntry() : nullptr;
++            if (atual && achado.success && atual->GetTitle().empty() &&
++                atual->GetURL() == achado.row.url()) {
++              aba->UpdateTitleForEntry(atual, achado.row.title());
++            }
++          },
++          contents->GetWeakPtr()),
++      pedidos.get());
++}
++
+ }  // namespace
+ 
+ SessionRestoreDelegate::RestoredTab::RestoredTab(
+@@ -93,12 +233,26 @@ void SessionRestoreDelegate::RestoreTabs(
+           SessionRestoreStatsCollector::UmaStatsReportingDelegate>())
+       ->TrackTabs(tabs);
+ 
++  // navegador: ver FicaPraVisita. Alguma aba sempre vai pra fila: é o fim da
++  // carga dela que avisa que a sessão terminou de voltar.
++  const bool so_o_que_aparece = navegador::OutrosEspacosNaVisita(
++      g_browser_process ? g_browser_process->local_state() : nullptr);
++  std::map<tab_groups::TabGroupId, bool> grupos;
++
+   std::vector<content::WebContents*> web_contents_vector;
+   web_contents_vector.reserve(tabs.size());
+   for (const auto& tab : tabs) {
+     CHECK(tab.contents());
++    if (so_o_que_aparece && FicaPraVisita(tab, grupos)) {
++      BuscarIcone(tab.contents());
++      BuscarTitulo(tab.contents());
++      continue;
++    }
+     web_contents_vector.push_back(tab.contents());
+   }
++  if (web_contents_vector.empty()) {
++    web_contents_vector.push_back(tabs.front().contents());
++  }
+   performance_manager::policies::ScheduleLoadForRestoredTabs(
+       std::move(web_contents_vector));
+ }
 diff --git i/chrome/browser/ui/animation/browser_animation_controller.cc w/chrome/browser/ui/animation/browser_animation_controller.cc
 index e8b59e5765..b08b7c7474 100644
 --- i/chrome/browser/ui/animation/browser_animation_controller.cc
@@ -113,6 +331,39 @@ index 76fae29e58..36191fee75 100644
    if (!browser->GetTabStripModel()->GetActiveWebContents() &&
        !process_headless_commands) {
      // TODO(sky): this is a work around for 110909. Figure out why it's needed.
+diff --git i/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc w/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
+index 1eb86af6e1..6d482b610e 100644
+--- i/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
++++ w/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
+@@ -59,24 +59,10 @@ SavedTabGroupModelListener::~SavedTabGroupModelListener() {
+ 
+ void SavedTabGroupModelListener::OnTabGroupAdded(
+     const tab_groups::TabGroupId& group_id) {
+-  if (local_tab_group_listeners_.contains(group_id)) {
+-    return;
+-  }
+-
+-  auto group_and_tab_guid_mapping = CreateSavedTabGroupAndTabMapping(group_id);
+-
+-  SavedTabGroup copy_group = group_and_tab_guid_mapping.first;
+-  std::map<tabs::TabInterface*, base::Uuid>& tab_guid_mapping =
+-      group_and_tab_guid_mapping.second;
+-  service_->AddGroup(std::move(copy_group));
+-
+-  // It's possible that the group is null, which happens in case
+-  // TabGroupSyncService is not yet initialized. In that case, we will skip the
+-  // "Connect" step, as that will happen as a part of post-init reconcilition.
+-  std::optional<SavedTabGroup> group = service_->GetGroup(group_id);
+-  if (group.has_value()) {
+-    ConnectToLocalTabGroup(group.value(), tab_guid_mapping);
+-  }
++  // navegador: grupo novo não vira grupo salvo. Os espaços não usam
++  // (grupos_salvos.h já tirava cada um da lista em seguida), e salvo antes de
++  // o serviço carregar ele voltava com as abas daquela hora: as que entraram
++  // no grupo depois (a do link que abriu o Norte) eram fechadas.
+ }
+ 
+ void SavedTabGroupModelListener::OnTabGroupWillBeRemoved(
 diff --git i/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc w/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
 index 01f90c8ea4..f1a1069b27 100644
 --- i/chrome/browser/ui/tabs/saved_tab_groups/tab_group_sync_delegate_desktop.cc
@@ -146,7 +397,7 @@ index 01f90c8ea4..f1a1069b27 100644
    // Update the local group with the new data. This will open new tabs, close
    // tabs, and navigate tabs to match the saved group.
 diff --git i/chrome/browser/ui/tabs/tab_strip_model.cc w/chrome/browser/ui/tabs/tab_strip_model.cc
-index 071f220548..d18e22774b 100644
+index 071f220548..aebaf1ca50 100644
 --- i/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ w/chrome/browser/ui/tabs/tab_strip_model.cc
 @@ -4,6 +4,9 @@
@@ -167,7 +418,15 @@ index 071f220548..d18e22774b 100644
  #include "components/commerce/core/commerce_utils.h"
  #include "components/content_settings/core/browser/host_content_settings_map.h"
  #include "components/content_settings/core/common/content_settings.h"
-@@ -279,6 +283,73 @@ bool CanLockEphemeralGroupOnExit(
+@@ -109,6 +113,7 @@
+ #include "components/tabs/public/unpinned_tab_collection.h"
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #include "content/public/browser/browser_thread.h"
++#include "chrome/common/webui_url_constants.h"  // navegador
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/reload_type.h"
+ #include "content/public/browser/render_process_host.h"
+@@ -279,6 +284,133 @@ bool CanLockEphemeralGroupOnExit(
    }
  }
  
@@ -238,10 +497,70 @@ index 071f220548..d18e22774b 100644
 +  }
 +}
 +
++// A última aba do espaço perguntou antes de sair ("Sair do site?") e a pessoa
++// ficou nela: a aba nova que ia tomar o lugar fecha, se ninguém a usou. Vive
++// até a pessoa desistir ou a página fechar.
++class NavegadorDesistencia : public content::WebContentsObserver {
++ public:
++  // Depois do pedido de fechar: das `fechando`, as que ainda estão no modelo
++  // são as que perguntam.
++  static void Esperar(TabStripModel* model,
++                      const std::vector<tabs::TabHandle>& fechando,
++                      tabs::TabHandle nova,
++                      base::WeakPtr<TabStripModel> fraco) {
++    if (!nova.Get()) {
++      return;
++    }
++    for (const tabs::TabHandle& handle : fechando) {
++      tabs::TabInterface* const aba = handle.Get();
++      if (aba && model->GetIndexOfTab(aba) != TabStripModel::kNoTab) {
++        // Se apaga sozinho.
++        new NavegadorDesistencia(aba->GetContents(), nova, fraco);
++      }
++    }
++  }
++
++  // content::WebContentsObserver:
++  void BeforeUnloadDialogCancelled() override {
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&NavegadorDesistencia::FecharNova, model_, nova_));
++    delete this;
++  }
++  void WebContentsDestroyed() override { delete this; }
++
++ private:
++  NavegadorDesistencia(content::WebContents* pagina,
++                       tabs::TabHandle nova,
++                       base::WeakPtr<TabStripModel> model)
++      : content::WebContentsObserver(pagina),
++        nova_(nova),
++        model_(std::move(model)) {}
++  ~NavegadorDesistencia() override = default;
++
++  static void FecharNova(base::WeakPtr<TabStripModel> model,
++                         tabs::TabHandle nova) {
++    tabs::TabInterface* const aba = nova.Get();
++    if (!model || model->closing_all() || !aba) {
++      return;
++    }
++    const int index = model->GetIndexOfTab(aba);
++    content::WebContents* const pagina = aba->GetContents();
++    if (index != TabStripModel::kNoTab && model->count() > 1 &&
++        pagina->GetVisibleURL() == GURL(chrome::kChromeUINewTabURL) &&
++        pagina->GetController().GetEntryCount() <= 1) {
++      model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
++    }
++  }
++
++  const tabs::TabHandle nova_;
++  const base::WeakPtr<TabStripModel> model_;
++};
++
  }  // namespace
  
  TabGroupModelFactory::TabGroupModelFactory() {
-@@ -1104,6 +1175,9 @@ void TabStripModel::SendDetachWebContentsNotifications(
+@@ -1104,6 +1236,9 @@ void TabStripModel::SendDetachWebContentsNotifications(
      }
    }
  
@@ -251,7 +570,7 @@ index 071f220548..d18e22774b 100644
    if (empty()) {
      for (auto& observer : observers_) {
        observer.TabStripEmpty();
-@@ -1129,14 +1203,35 @@ void TabStripModel::ActivateTab(tabs::TabInterface* tab,
+@@ -1129,14 +1264,35 @@ void TabStripModel::ActivateTab(tabs::TabInterface* tab,
  
    scrubbing_metrics_.IncrementPressCount(user_gesture);
  
@@ -287,7 +606,7 @@ index 071f220548..d18e22774b 100644
  }
  
  int TabStripModel::MoveWebContentsAt(int index,
-@@ -1434,7 +1529,15 @@ void TabStripModel::CloseWebContents(content::WebContents* contents,
+@@ -1434,7 +1590,17 @@ void TabStripModel::CloseWebContents(content::WebContents* contents,
  
    CHECK(contents);
    CHECK_NE(GetIndexOfWebContents(contents), kNoTab);
@@ -295,15 +614,17 @@ index 071f220548..d18e22774b 100644
 +  tabs::TabInterface* aba = GetTabForWebContents(contents);
 +  const bool era_a_ativa = aba == GetActiveTab();
 +  const tabs::TabHandle nova = NavegadorManterEspaco(this, {aba});
++  const tabs::TabHandle esta = aba ? aba->GetHandle() : tabs::TabHandle();
 +  base::WeakPtr<TabStripModel> ref = weak_factory_.GetWeakPtr();
    CloseTabs({contents}, close_types);
 +  if (ref) {
 +    NavegadorAtivar(this, nova, era_a_ativa);
++    NavegadorDesistencia::Esperar(this, {esta}, nova, ref);
 +  }
  }
  
  void TabStripModel::CloseWebContentsAt(int index, uint32_t close_types) {
-@@ -1681,7 +1784,10 @@ void TabStripModel::DeselectTabAt(int index) {
+@@ -1681,7 +1847,10 @@ void TabStripModel::DeselectTabAt(int index) {
      // If the tab is already deselected, no need to do anything.
      return;
    } else if (selection_model_.size() == 1 ||
@@ -315,7 +636,7 @@ index 071f220548..d18e22774b 100644
      // One tab must be selected and this tab is currently selected so we can't
      // unselect it.
      return;
-@@ -1990,6 +2096,24 @@ void TabStripModel::UpdateSplitLayout(
+@@ -1990,6 +2159,24 @@ void TabStripModel::UpdateSplitLayout(
  
    split_tabs::SplitTabData* split_data = GetSplitData(split_id);
  
@@ -340,7 +661,7 @@ index 071f220548..d18e22774b 100644
    if (split_data->visual_data()->split_layout() == tab_layout) {
      return;
    }
-@@ -2084,7 +2208,10 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+@@ -2084,7 +2271,10 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
      split_tabs::SplitTabCreatedSource source) {
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
  
@@ -352,7 +673,7 @@ index 071f220548..d18e22774b 100644
        << "Invalid index count: " << indices.size();
  
    // If there is only one entry in `indices`, use the active index as the pivot
-@@ -2092,6 +2219,8 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+@@ -2092,6 +2282,8 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
    if (indices.size() == 1u) {
      indices.insert(indices.begin(), active_index());
    }
@@ -361,7 +682,7 @@ index 071f220548..d18e22774b 100644
    int pivot_index = indices[0];
    CHECK(pivot_index != kNoTab);
    // Check that the indices are unique.
-@@ -2126,7 +2255,12 @@ void TabStripModel::RestoreSplit(split_tabs::SplitTabId split_id,
+@@ -2126,7 +2318,17 @@ void TabStripModel::RestoreSplit(split_tabs::SplitTabId split_id,
                                   split_tabs::SplitTabVisualData visual_data) {
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
    CHECK(std::ranges::is_sorted(indices));
@@ -372,10 +693,15 @@ index 071f220548..d18e22774b 100644
 +           static_cast<size_t>(navegador::divisao::kMaximoDePaineis));
 +  visual_data = navegador::divisao::Normalizado(
 +      visual_data, static_cast<int>(indices.size()));
++  // A divisão fechada pode continuar viva com as outras abas (a pessoa excluiu
++  // o espaço e ficou no "Sair do site?"): a que volta é outra.
++  if (ContainsSplit(split_id)) {
++    split_id = split_tabs::SplitTabId::GenerateNew();
++  }
  
    // Ideally these are consecutive indices from the restore flow and the pivot
    // index does not matter. However, given there are numerous steps in restore
-@@ -2329,6 +2463,164 @@ void TabStripModel::PromoteEphemeralTabGroup(
+@@ -2329,6 +2531,164 @@ void TabStripModel::PromoteEphemeralTabGroup(
    }
  }
  
@@ -540,7 +866,7 @@ index 071f220548..d18e22774b 100644
  // Returns the ID of the group that is focused. If no group is focused,
  // returns nullopt.
  std::optional<tab_groups::TabGroupId> TabStripModel::GetFocusedGroup() const {
-@@ -3180,6 +3472,11 @@ void TabStripModel::ExecuteContextMenuCommand(tabs::TabHandle context_tab,
+@@ -3180,6 +3540,11 @@ void TabStripModel::ExecuteContextMenuCommand(tabs::TabHandle context_tab,
      }
  
      case CommandTogglePinned: {
@@ -552,7 +878,7 @@ index 071f220548..d18e22774b 100644
        base::UmaHistogramCounts1000(
            "Tab.ContextMenu.TogglePinned.SelectedTabsCount",
            selection_model_.size());
-@@ -3801,6 +4098,10 @@ void TabStripModel::ExecuteCloseTabsCommand(
+@@ -3801,6 +4166,14 @@ void TabStripModel::ExecuteCloseTabsCommand(
        tabs_to_close.push_back(t);
      }
    }
@@ -560,10 +886,14 @@ index 071f220548..d18e22774b 100644
 +  const bool fecha_a_ativa =
 +      std::ranges::find(tabs_to_close, GetActiveTab()) != tabs_to_close.end();
 +  const tabs::TabHandle nova = NavegadorManterEspaco(this, tabs_to_close);
++  std::vector<tabs::TabHandle> fechando;
++  for (tabs::TabInterface* aba : tabs_to_close) {
++    fechando.push_back(aba->GetHandle());
++  }
    std::vector<tab_groups::TabGroupId> groups_to_delete =
        GetGroupsDestroyedFromRemovingTabs(tabs_to_close);
  
-@@ -3824,7 +4125,11 @@ void TabStripModel::ExecuteCloseTabsCommand(
+@@ -3824,7 +4197,12 @@ void TabStripModel::ExecuteCloseTabsCommand(
      delegate_->OnGroupsDestruction(groups_to_delete, std::move(close_callback),
                                     delete_groups);
    } else {
@@ -571,11 +901,12 @@ index 071f220548..d18e22774b 100644
      std::move(close_callback).Run();
 +    if (ref) {
 +      NavegadorAtivar(this, nova, fecha_a_ativa);
++      NavegadorDesistencia::Esperar(this, fechando, nova, ref);
 +    }
    }
  }
  
-@@ -5363,6 +5668,36 @@ std::unique_ptr<tabs::TabModel> TabStripModel::RemoveTabFromIndexImpl(
+@@ -5363,6 +5741,36 @@ std::unique_ptr<tabs::TabModel> TabStripModel::RemoveTabFromIndexImpl(
    if (removed_tab_is_split) {
      next_selected_index = GetIndexOfTab(
          GetSplitData(tab_to_remove->GetSplit().value())->ListTabs()[0]);
@@ -612,7 +943,7 @@ index 071f220548..d18e22774b 100644
      RemoveSplitImpl(tab_to_remove->GetSplit().value(),
                      SplitTabChange::SplitTabRemoveReason::kSplitTabRemoved);
    }
-@@ -5527,12 +5862,21 @@ void TabStripModel::MoveTabsToIndexImpl(
+@@ -5527,12 +5935,21 @@ void TabStripModel::MoveTabsToIndexImpl(
    CHECK(all_tabs_pinned || all_tabs_unpinned);
    CHECK(std::ranges::is_sorted(tab_indices));
  
@@ -635,7 +966,7 @@ index 071f220548..d18e22774b 100644
  }
  
  void TabStripModel::TabGroupStateChanged(
-@@ -6531,7 +6875,9 @@ void TabStripModel::CreateHistoricalSplitIfClosing(
+@@ -6531,7 +6948,9 @@ void TabStripModel::CreateHistoricalSplitIfClosing(
        }
      }
      for (const auto& [split_id, count] : split_closing_counts) {
@@ -930,6 +1261,160 @@ index b86cb48d44..f92af93f24 100644
 +    // apagado em outro aparelho. Fechar o grupo aberto aqui levava as abas do
 +    // espaço no "continuar de onde parou": ele fica como está.
    }
+ }
+ 
+diff --git i/components/sessions/content/session_tab_helper.cc w/components/sessions/content/session_tab_helper.cc
+index b1926b65cd..16e55e122b 100644
+--- i/components/sessions/content/session_tab_helper.cc
++++ w/components/sessions/content/session_tab_helper.cc
+@@ -4,12 +4,15 @@
+ 
+ #include "components/sessions/content/session_tab_helper.h"
+ 
++#include <algorithm>  // navegador
++
+ #include "base/memory/ptr_util.h"
+ #include "components/sessions/content/content_serialized_navigation_builder.h"
+ #include "components/sessions/content/session_tab_helper_delegate.h"
+ #include "components/sessions/core/serialized_navigation_entry.h"
+ #include "components/sessions/core/serialized_user_agent_override.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"  // navegador
+ #include "content/public/browser/navigation_details.h"
+ #include "content/public/browser/web_contents.h"
+ 
+@@ -80,6 +83,42 @@ void SessionTabHelper::NavigationEntryCommitted(
+           current_entry_index,
+           web_contents()->GetController().GetEntryAtIndex(current_entry_index));
+   delegate->UpdateTabNavigation(window_id(), session_id(), navigation);
++  falta_titulo_ = true;
++  espera_do_titulo_ = kEsperaDoTitulo;
++  // A espera da página anterior pode ser de minutos.
++  titulo_depois_.Stop();
++}
++
++// navegador: o título chega depois da gravação de cima. Sem ele no arquivo, a
++// aba que volta sem carregar aparece com o endereço. O primeiro vai na hora
++// ("Carregando…", o da página anterior); os seguintes, cada vez mais
++// espaçados: há página que troca de título o tempo todo.
++void SessionTabHelper::TitleWasSet(content::NavigationEntry* entry) {
++  if (!entry || entry->GetTitle().empty() ||
++      entry != web_contents()->GetController().GetLastCommittedEntry()) {
++    return;
++  }
++  if (falta_titulo_) {
++    falta_titulo_ = false;
++    GravarTitulo();
++  } else if (!titulo_depois_.IsRunning()) {
++    titulo_depois_.Start(FROM_HERE, espera_do_titulo_, this,
++                         &SessionTabHelper::GravarTitulo);
++    espera_do_titulo_ = std::min(espera_do_titulo_ * 2, base::Minutes(10));
++  }
++}
++
++void SessionTabHelper::GravarTitulo() {
++  content::NavigationController& controller = web_contents()->GetController();
++  content::NavigationEntry* entry = controller.GetLastCommittedEntry();
++  SessionTabHelperDelegate* delegate = GetDelegate();
++  if (!delegate || !entry || entry->IsInitialEntry()) {
++    return;
++  }
++  delegate->UpdateTabNavigation(
++      window_id(), session_id(),
++      ContentSerializedNavigationBuilder::FromNavigationEntry(
++          controller.GetLastCommittedEntryIndex(), entry));
+ }
+ 
+ void SessionTabHelper::NavigationListPruned(
+diff --git i/components/sessions/content/session_tab_helper.h w/components/sessions/content/session_tab_helper.h
+index 8f260ba044..ac47cdc6f3 100644
+--- i/components/sessions/content/session_tab_helper.h
++++ w/components/sessions/content/session_tab_helper.h
+@@ -7,6 +7,8 @@
+ 
+ #include "base/callback_list.h"
+ #include "base/functional/callback.h"
++#include "base/time/time.h"    // navegador
++#include "base/timer/timer.h"  // navegador
+ #include "components/sessions/core/session_id.h"
+ #include "components/sessions/core/sessions_export.h"
+ #include "content/public/browser/web_contents_observer.h"
+@@ -69,6 +71,7 @@ class SESSIONS_EXPORT SessionTabHelper
+   void NavigationEntriesDeleted() override;
+   void NavigationEntryChanged(
+       const content::EntryChangedDetails& change_details) override;
++  void TitleWasSet(content::NavigationEntry* entry) override;  // navegador
+ 
+  private:
+   friend class content::WebContentsUserData<SessionTabHelper>;
+@@ -88,6 +91,14 @@ class SESSIONS_EXPORT SessionTabHelper
+   // Unique identifier of the window the tab is in.
+   SessionID window_id_;
+ 
++  // navegador: a página foi gravada na sessão e o título dela ainda não; os
++  // títulos seguintes esperam (TitleWasSet).
++  static constexpr base::TimeDelta kEsperaDoTitulo = base::Seconds(2);
++  void GravarTitulo();
++  bool falta_titulo_ = false;
++  base::TimeDelta espera_do_titulo_ = kEsperaDoTitulo;
++  base::OneShotTimer titulo_depois_;
++
+   WEB_CONTENTS_USER_DATA_KEY_DECL();
+ };
+ 
+diff --git i/components/sessions/core/tab_restore_service_helper.h w/components/sessions/core/tab_restore_service_helper.h
+index a89f83b224..617b57a90d 100644
+--- i/components/sessions/core/tab_restore_service_helper.h
++++ w/components/sessions/core/tab_restore_service_helper.h
+@@ -8,6 +8,7 @@
+ #include <map>
+ #include <optional>
+ #include <set>
++#include <utility>  // navegador
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
+@@ -325,6 +326,12 @@ class SESSIONS_EXPORT TabRestoreServiceHelper
+   // creating historical tabs for them.
+   std::set<tab_groups::TabGroupId> closing_groups_;
+ 
++  // navegador: as abas de cada grupo que está fechando, com o id que cada uma
++  // tem na lista das fechadas (GroupCloseStopped).
++  std::map<tab_groups::TabGroupId,
++           std::vector<std::pair<base::WeakPtr<LiveTab>, SessionID>>>
++      navegador_fechando_;
++
+   // Maps SplitTabId to the specific SessionIDs participating in the closure.
+   std::map<split_tabs::SplitTabId, std::set<SessionID>> closing_split_tabs_;
+ 
+diff --git i/components/sessions/core/tab_restore_service_impl.cc w/components/sessions/core/tab_restore_service_impl.cc
+index 3c8a77e940..5121716a06 100644
+--- i/components/sessions/core/tab_restore_service_impl.cc
++++ w/components/sessions/core/tab_restore_service_impl.cc
+@@ -8,6 +8,7 @@
+ #include <stdint.h>
+ #include <string.h>
+ 
++#include <algorithm>  // navegador
+ #include <map>
+ #include <memory>
+ #include <optional>
+@@ -1924,6 +1925,17 @@ std::vector<LiveTab*> TabRestoreServiceImpl::RestoreMostRecentEntry(
+ }
+ 
+ void TabRestoreServiceImpl::RemoveEntryById(SessionID id) {
++  // navegador: a saída vai pro disco também (o Desfazer e o Continuar). Só na
++  // memória, a entrada voltava ao reabrir o navegador, e o Ctrl+Shift+T abria
++  // uma cópia da aba.
++  if (persistence_delegate_) {
++    const Entries& entradas = helper_.entries();
++    const auto it = std::ranges::find_if(
++        entradas, [id](const auto& entrada) { return entrada->id == id; });
++    if (it != entradas.end()) {
++      persistence_delegate_->OnRestoreEntryById(id, it);
++    }
++  }
+   helper_.RemoveEntryById(id);
  }
  
 diff --git i/ui/ozone/platform/wayland/host/wayland_screen.cc w/ui/ozone/platform/wayland/host/wayland_screen.cc

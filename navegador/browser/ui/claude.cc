@@ -12,9 +12,12 @@
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
+#include "components/tab_groups/tab_group_id.h"
 #include "components/vector_icons/vector_icons.h"
 #include "navegador/browser/containers/claude.h"
 #include "navegador/browser/containers/containers.h"
@@ -313,6 +316,32 @@ class Cartao : public views::View, public ui::SimpleMenuModel::Delegate {
 BEGIN_METADATA(Cartao)
 END_METADATA
 
+// O container da primeira aba do espaço, na janela que tem o grupo dele: a
+// mesma regra de quando o espaço do Claude nasce (LigarTemporario, em
+// espacos.cc).
+std::string ContainerDasAbas(Profile* perfil, const std::string& espaco) {
+  std::string container;
+  GlobalBrowserCollection::GetInstance()->ForEach(
+      [&](BrowserWindowInterface* janela) {
+        TabStripModel* abas = janela->GetTabStripModel();
+        if (janela->GetProfile() != perfil || !abas) {
+          return true;
+        }
+        for (int i = 0; i < abas->count(); ++i) {
+          const std::optional<tab_groups::TabGroupId> grupo =
+              abas->GetTabGroupForTab(i);
+          if (grupo &&
+              espacos::EspacoDoGrupo(perfil, grupo->ToString()) == espaco) {
+            container = containers::IdForWebContents(abas->GetWebContentsAt(i))
+                            .value_or(std::string());
+            return false;
+          }
+        }
+        return true;
+      });
+  return container;
+}
+
 }  // namespace
 
 std::unique_ptr<views::View> CriarCartao(BrowserWindowInterface* browser) {
@@ -327,15 +356,18 @@ std::unique_ptr<views::View> CriarCartao(BrowserWindowInterface* browser) {
 void EscolherContainer(Profile* perfil,
                        const std::optional<std::string>& container) {
   DefinirContainer(perfil, container);
-  // Os espaços do Claude abertos passam a abrir abas novas nele também.
-  if (!container) {
-    return;
-  }
-  for (espacos::Espaco espaco : espacos::Todos(perfil->GetOriginalProfile())) {
-    if (espaco.temporario && NomeDoClaude(espaco.nome) &&
-        espaco.container != *container) {
-      espaco.container = *container;
-      espacos::Atualizar(perfil->GetOriginalProfile(), espaco);
+  // Os espaços do Claude abertos passam a abrir abas novas nele também. Sem um
+  // escolhido, valem as abas que já estão em cada espaço.
+  Profile* normal = perfil->GetOriginalProfile();
+  for (espacos::Espaco espaco : espacos::Todos(normal)) {
+    if (!espaco.temporario || !NomeDoClaude(espaco.nome)) {
+      continue;
+    }
+    std::string novo =
+        container ? *container : ContainerDasAbas(normal, espaco.id);
+    if (espaco.container != novo) {
+      espaco.container = std::move(novo);
+      espacos::Atualizar(normal, espaco);
     }
   }
 }

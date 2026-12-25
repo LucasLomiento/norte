@@ -33,6 +33,7 @@
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/point_conversions.h"
 #include "ui/gfx/geometry/rect_f.h"
@@ -439,10 +440,13 @@ void AlcaDoPainel::OnPaint(gfx::Canvas* canvas) {
   flags.setColor(ComAlfa(
       gfx::Tween::ColorValueBetween(t, fundo_quieto, barra), 0.7f + 0.22f * t));
   canvas->DrawRoundRect(capsula, altura / 2, flags);
-  // Um fio claro, pra aparecer também em página escura.
+  // Um fio no tom contrário ao da barra, pra aparecer em página clara e em
+  // página escura.
   flags.setStyle(cc::PaintFlags::kStroke_Style);
   flags.setStrokeWidth(1);
-  flags.setColor(ComAlfa(SK_ColorWHITE, 0.14f + 0.1f * t));
+  flags.setColor(
+      ComAlfa(color_utils::IsDark(barra) ? SK_ColorWHITE : SK_ColorBLACK,
+              0.14f + 0.1f * t));
   gfx::RectF fio = capsula;
   fio.Inset(0.5f);
   canvas->DrawRoundRect(fio, altura / 2 - 0.5f, flags);

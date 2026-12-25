@@ -15,6 +15,7 @@
 
 class BrowserWindowInterface;
 class TabDragTarget;
+class TabStripView;
 
 namespace gfx {
 class Point;
@@ -35,7 +36,8 @@ int AlturaMinimaNoArrasto(const views::View* lateral);
 
 // Põe a área dentro do `tab_strip_view` (o TabStripView da lateral, cujo
 // layout acha a área pelo id visual::kIdAreaDeFixos).
-void AdicionarArea(views::View* tab_strip_view, BrowserWindowInterface* browser);
+void AdicionarArea(TabStripView* tab_strip_view,
+                   BrowserWindowInterface* browser);
 
 // Alvo do arrasto de abas (BrowserView::GetTabDragTarget): uma aba comum da
 // lista desta janela, arrastada pra cima da área, é fixada onde for solta

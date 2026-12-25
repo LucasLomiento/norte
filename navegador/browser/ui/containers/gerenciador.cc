@@ -28,6 +28,7 @@
 #include "ui/gfx/font_list.h"
 #include "ui/base/models/image_model.h"
 #include "ui/color/color_id.h"
+#include "ui/color/color_provider.h"
 #include "ui/events/event.h"
 #include "ui/views/animation/ink_drop.h"
 #include "ui/views/border.h"
@@ -77,18 +78,22 @@ class BotaoCor : public views::Button {
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const gfx::PointF centro(width() / 2.0f, height() / 2.0f);
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
     // Com o mouse em cima, um anel fino em volta: dá pra clicar.
     if (IsMouseHovered() || HasFocus()) {
+      cc::PaintFlags flags;
+      flags.setAntiAlias(true);
       flags.setStyle(cc::PaintFlags::kStroke_Style);
       flags.setStrokeWidth(1.5f);
       flags.setColor(SkColorSetA(Cor(cor_), 0x80));
       canvas->DrawCircle(centro, 11, flags);
-      flags.setStyle(cc::PaintFlags::kFill_Style);
     }
-    flags.setColor(Cor(cor_));
-    canvas->DrawCircle(centro, 7, flags);
+    PintarBolinha(canvas, centro, 7, Cor(cor_),
+                  GetColorProvider()->GetColor(ui::kColorDialogBackground));
+  }
+
+  void OnThemeChanged() override {
+    views::Button::OnThemeChanged();
+    SchedulePaint();
   }
 
   void OnMouseEntered(const ui::MouseEvent& event) override {
@@ -153,7 +158,7 @@ class PainelDeContainers : public views::View,
     novo->SetImageModel(views::Button::STATE_NORMAL,
                         ui::ImageModel::FromVectorIcon(
                             kAddIcon, ui::kColorIconSecondary, 16));
-    novo->SetImageLabelSpacing(16);
+    novo->SetImageLabelSpacing(18);
     novo->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 18)));
     novo->SetMinSize(gfx::Size(0, kAlturaDaLinha));
     novo->SetHorizontalAlignment(gfx::ALIGN_LEFT);
