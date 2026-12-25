@@ -18,10 +18,14 @@ namespace navegador::barra {
 // pelo Ctrl+L)? Só vale pras janelas normais: popups e apps mantêm a barra.
 bool Escondida(const BrowserView* view);
 
-// Barra escondida à vista agora (ou descendo/subindo): quanto já desceu, de 0
-// a 1. O layout põe a barra por cima da página, que não muda de tamanho (é
-// recortada no alto), como a lateral flutuante. Nada = layout normal.
-std::optional<double> Sobreposta(const BrowserView* view);
+// Frações da altura da barra. Ao fixar, a página acompanha a barra. Já
+// pelo ponteiro ou pelo Ctrl+L, a barra desce sem empurrar a página.
+struct Revelacao {
+  double visivel;
+  double empurra;
+};
+// Sem valor fora da transição e da barra flutuante (layout normal).
+std::optional<Revelacao> Revelada(const BrowserView* view);
 
 // Liga ou desliga a barra escondida no perfil e refaz as janelas abertas.
 void Definir(Profile* perfil, bool escondida);

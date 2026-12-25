@@ -134,7 +134,11 @@ constexpr char kSemIA[] =
     // do histórico pelo que o agente de IA abriu e o motor de conversa do
     // Gemini Nano local.
     "BrowsingHistoryFilterByActor,"
-    "OnDeviceModelConversationBackend";
+    "OnDeviceModelConversationBackend,"
+    // Chromium 159. O Norte não oferece o preenchimento com IA nem o
+    // serviço Private Insights, inclusive o novo envio em segundo plano.
+    "AutofillPersonalizationAndTrustAutofillAiSurvey,"
+    "PrivateInsightsUploadTaskPipeline";
 
 // Ligadas por padrão: "<flag>" ou "<flag>:<parâmetro>/<valor>".
 //
@@ -206,6 +210,12 @@ constexpr const char* kLigadas[] = {
     "PartitionAllocSchedulerLoopQuarantine",
     "PartitionAllocWithAdvancedChecks",
     "PartitionAllocLargeEmptySlotSpanRing",
+    // Partida: desenhar a janela passa na frente das tarefas de inicialização
+    // (com 20 abas, janela pintada em ~141 ms contra ~160). Vinham no
+    // WebUIReloadButtonStudy, que caiu com os botões em WebUI (kDesligadas);
+    // os outros recursos dele não mostraram ganho e continuam fora.
+    "PrioritizeCompositorTaskRunnerOnStartup",
+    "PrioritizeResizeTaskRunnerOnStartup",
 };
 
 // Desligadas por padrão. Fora da "official build" o Chromium aplica a lista
@@ -215,6 +225,9 @@ constexpr const char* kLigadas[] = {
 // na partida (a lista de buscadores "voltando" de uma migração dá
 // NOTREACHED). Aqui saem só os que deram problema.
 constexpr const char* kDesligadas[] = {
+    // O experimento do 159 remove do histórico, ao abrir o perfil, os
+    // downloads concluídos há mais de 90 dias. Manter a escolha do usuário.
+    "RemoveOldDownloadsFromHistory",
     // A paleta escura nova do Chromium 157: as cores do Norte são calculadas em
     // cima da antiga.
     "ChromeDarkNeutrals26",
@@ -225,6 +238,9 @@ constexpr const char* kDesligadas[] = {
     "WebUIReloadButton",
     "WebUIHomeButton",
     "WebUISplitTabsButton",
+    // O painel de abas do Chromium embutido na lateral: a lupa abria ele, e
+    // não a Paleta.
+    "OrganizerPanel",
     // Quadros pedidos no ritmo das respostas de quadro do Wayland (desligado
     // no Chromium). Sem resposta do compositor (NVIDIA 615 + Hyprland), a
     // janela parava de pedir quadros e a tela congelava.
@@ -388,11 +404,16 @@ void Juntar(base::CommandLine* command_line,
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kCongelarOutrosEspacosPref, false);
   registry->RegisterBooleanPref(kRolagemComOMeioPref, false);
+  registry->RegisterBooleanPref(kOutrosEspacosNaVisitaPref, true);
 }
 
 static bool LigadaNoLocalState(PrefService* local_state, const char* pref) {
   return local_state && local_state->FindPreference(pref) &&
          local_state->GetBoolean(pref);
+}
+
+bool OutrosEspacosNaVisita(PrefService* local_state) {
+  return LigadaNoLocalState(local_state, kOutrosEspacosNaVisitaPref);
 }
 
 void LigarRecursos(base::CommandLine* command_line, PrefService* local_state) {

@@ -13,22 +13,34 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/numerics/clamped_math.h"
+#include "base/one_shot_event.h"
 #include "base/path_service.h"
+#include "base/scoped_observation.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
+#include "base/supports_user_data.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/common/chrome_render_frame.mojom.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
 #include "components/prefs/pref_service.h"
+#include "components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.h"
 #include "components/subresource_filter/content/browser/ruleset_service.h"
 #include "components/subresource_filter/core/browser/ruleset_version.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -43,6 +55,11 @@
 namespace navegador::bloqueador {
 
 namespace {
+
+bool Filtrar(Profile* perfil, const GURL& url) {
+  return HostContentSettingsMapFactory::GetForProfile(perfil)->GetContentSetting(
+             url, url, ContentSettingsType::ADS) != CONTENT_SETTING_ALLOW;
+}
 
 // --- Regras de esconder elementos (cosmetico.txt) ----------------------------
 
@@ -64,10 +81,13 @@ struct Constante {
 };
 
 struct Cosmetico {
-  std::vector<std::string> genericos;
-  std::string genericos_css;  // Os genéricos já em CSS (o caso comum).
-  // Genéricos que não valem em alguns sites ("~a.com##.x").
-  std::vector<RegraDeSite> genericos_com_excecao;
+  // Os genéricos, já em CSS e em duas partes: a que vale em todo site (98%
+  // dos seletores) e a dos seletores com exceção em algum site.
+  std::string genericos_css;
+  std::string com_excecao_css;
+  // Os da segunda parte, um por um: no site com exceção (Google, YouTube,
+  // Amazon, UOL... mais de mil), o CSS dela é refeito sem os que não valem.
+  std::vector<std::string> com_excecao;
   std::map<std::string, std::vector<RegraDeSite>, std::less<>> por_site;
   std::map<std::string, std::set<std::string>, std::less<>> excecoes;
   std::map<std::string, std::vector<Constante>, std::less<>> constantes;
@@ -152,6 +172,9 @@ bool ValorValido(std::string_view valor) {
 // só as outras.
 std::unique_ptr<Cosmetico> LerCosmetico(const std::string& texto, bool avisos) {
   auto regras = std::make_unique<Cosmetico>();
+  std::vector<std::string> genericos;
+  // Exceções sem site ("#@#.x"): o genérico não vale em lugar nenhum.
+  std::set<std::string> nunca;
   for (std::string_view linha : base::SplitStringPiece(
            texto, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
     std::vector<std::string_view> campos = base::SplitStringPiece(
@@ -163,7 +186,7 @@ std::unique_ptr<Cosmetico> LerCosmetico(const std::string& texto, bool avisos) {
     const std::string letra(1, base::ToUpperASCII(campos[0][0]));
     campos[0] = letra;
     if (campos.size() == 2 && campos[0] == "G") {
-      regras->genericos.emplace_back(campos[1]);
+      genericos.emplace_back(campos[1]);
       continue;
     }
     if (campos.size() == 4 && campos[0] == "J") {
@@ -204,12 +227,19 @@ std::unique_ptr<Cosmetico> LerCosmetico(const std::string& texto, bool avisos) {
       }
     }
     if (campos[0] == "E") {
+      if (dentro.empty() && regra.fora.empty()) {
+        nunca.insert(regra.seletor);
+      }
       for (const std::string& dominio : dentro) {
         regras->excecoes[dominio].insert(regra.seletor);
       }
     } else if (campos[0] == "S") {
       if (dentro.empty()) {
-        regras->genericos_com_excecao.push_back(std::move(regra));
+        // "~a.com##.x": o mesmo que um genérico com exceção em a.com.
+        for (const std::string& dominio : regra.fora) {
+          regras->excecoes[dominio].insert(regra.seletor);
+        }
+        genericos.push_back(std::move(regra.seletor));
       } else {
         for (const std::string& dominio : dentro) {
           regras->por_site[dominio].push_back(regra);
@@ -217,9 +247,27 @@ std::unique_ptr<Cosmetico> LerCosmetico(const std::string& texto, bool avisos) {
       }
     }
   }
-  std::vector<std::string_view> todos(regras->genericos.begin(),
-                                      regras->genericos.end());
-  Juntar(regras->genericos_css, todos);
+
+  std::set<std::string_view> com_excecao;
+  for (const auto& [dominio, seletores] : regras->excecoes) {
+    com_excecao.insert(seletores.begin(), seletores.end());
+  }
+  std::vector<std::string_view> em_todo_site;
+  em_todo_site.reserve(genericos.size());
+  for (const std::string& seletor : genericos) {
+    if (nunca.contains(seletor)) {
+      continue;
+    }
+    if (com_excecao.contains(seletor)) {
+      regras->com_excecao.push_back(seletor);
+    } else {
+      em_todo_site.push_back(seletor);
+    }
+  }
+  Juntar(regras->genericos_css, em_todo_site);
+  Juntar(regras->com_excecao_css,
+         std::vector<std::string_view>(regras->com_excecao.begin(),
+                                       regras->com_excecao.end()));
   return regras;
 }
 
@@ -250,10 +298,13 @@ bool Algum(const std::vector<std::string>& dominios,
   return false;
 }
 
-// O CSS das regras pro site, em duas partes: `comum` recebe as genéricas
-// inteiras (a parte grande, o mesmo texto em quase todo site: o processo da
-// página guarda a folha já interpretada e reaproveita) e `css` o que é só
-// deste site.
+// O CSS das regras pro site, em duas partes: `comum` recebe as genéricas (a
+// parte grande: o processo da página guarda a folha já interpretada e
+// reaproveita enquanto o texto é o mesmo) e `css` o que é só deste site. As
+// páginas de um site com exceção recebem sempre o mesmo `comum`, sem a parte
+// dos seletores com exceção, que vai filtrada (uns 8 KB) no `css`. Antes, uma
+// exceção só mandava as 29 mil genéricas inteiras no `css`, interpretadas de
+// novo a cada página (~5,5 ms).
 void CssDoSite(const Cosmetico& regras,
                std::string_view host,
                std::string& comum,
@@ -267,35 +318,22 @@ void CssDoSite(const Cosmetico& regras,
     }
   }
 
-  bool generico_com_excecao = false;
+  comum += regras.genericos_css;
+  std::vector<std::string_view> valem;
   if (!excecoes.empty()) {
-    for (const std::string& seletor : regras.genericos) {
-      if (excecoes.contains(seletor)) {
-        generico_com_excecao = true;
-        break;
-      }
-    }
-  }
-  if (generico_com_excecao) {
-    // Raro (umas centenas de sites): refaz os genéricos sem as exceções
-    // (um texto só deste site: vai com a parte dele).
-    std::vector<std::string_view> valem;
-    for (const std::string& seletor : regras.genericos) {
+    for (const std::string& seletor : regras.com_excecao) {
       if (!excecoes.contains(seletor)) {
         valem.push_back(seletor);
       }
     }
-    Juntar(css, valem);
+  }
+  if (excecoes.empty() || valem.size() == regras.com_excecao.size()) {
+    comum += regras.com_excecao_css;
   } else {
-    comum += regras.genericos_css;
+    Juntar(css, valem);
   }
 
   std::vector<std::string_view> deste_site;
-  for (const RegraDeSite& regra : regras.genericos_com_excecao) {
-    if (!Algum(regra.fora, sufixos) && !excecoes.contains(regra.seletor)) {
-      deste_site.push_back(regra.seletor);
-    }
-  }
   for (std::string_view sufixo : sufixos) {
     auto it = regras.por_site.find(sufixo);
     if (it == regras.por_site.end()) {
@@ -437,9 +475,7 @@ class Escondedor : public content::WebContentsObserver,
     std::string css;
     std::string js;
     // Liberado no site (ou desligado no perfil): "Anúncios" permitidos.
-    if (Regras() &&
-        HostContentSettingsMapFactory::GetForProfile(perfil)->GetContentSetting(
-            url, url, ContentSettingsType::ADS) != CONTENT_SETTING_ALLOW) {
+    if (Regras() && Filtrar(perfil, url)) {
       CssDoSite(*Regras(), url.host(), css_comum, css);
       if (Avisos() &&
           perfil->GetPrefs()->GetBoolean(espacos::kAvisosDeCookiesPref)) {
@@ -451,8 +487,11 @@ class Escondedor : public content::WebContentsObserver,
     // Store (marca_nos_sites.h): também com o bloqueador desligado, num
     // mundo isolado.
     std::string js_isolado = marca_nos_sites::JsDoSite(url);
-    // O estilo da pessoa pro site (estilos.h): vale com o bloqueador
-    // desligado também.
+    // O que a pessoa apagou e o estilo dela pro site (estilos.h): valem com o
+    // bloqueador desligado também. Os apagados vêm antes das regras das listas
+    // (uma quebrada engoliria estes) e fora do estilo, que pode ter uma chave
+    // aberta.
+    css.insert(0, estilos::CssDosApagados(perfil, url));
     std::string estilo = estilos::CssDoSite(perfil, url);
     if (css_comum.empty() && css.empty() && js.empty() && estilo.empty() &&
         js_isolado.empty()) {
@@ -470,72 +509,212 @@ class Escondedor : public content::WebContentsObserver,
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(Escondedor);
 
-// --- Carregar ----------------------------------------------------------------
+// --- Contagem do que foi barrado (kBarradosPref, a da nova aba) --------------
 
-struct Pasta {
-  std::optional<subresource_filter::UnindexedRulesetInfo> rede;
-  std::unique_ptr<Cosmetico> cosmetico;
-  std::unique_ptr<Cosmetico> avisos;
+// Soma na memória e grava de tempos em tempos: uma página de notícias barra
+// dezenas de pedidos, e cada mudança de preferência agenda regravar o arquivo
+// inteiro delas.
+constexpr base::TimeDelta kGravarContagem = base::Seconds(15);
+// O número vem do processo da página: um absurdo não estraga a soma.
+constexpr int kMaximoPorVez = 5000;
+
+class Contador : public base::SupportsUserData::Data, public ProfileObserver {
+ public:
+  explicit Contador(Profile* perfil) : perfil_(perfil) {
+    perfil_observado_.Observe(perfil);
+  }
+  Contador(const Contador&) = delete;
+  Contador& operator=(const Contador&) = delete;
+  ~Contador() override = default;
+
+  static Contador* De(Profile* perfil) {
+    static const char kChave = 0;
+    auto* contador = static_cast<Contador*>(perfil->GetUserData(&kChave));
+    if (!contador) {
+      auto novo = std::make_unique<Contador>(perfil);
+      contador = novo.get();
+      perfil->SetUserData(&kChave, std::move(novo));
+    }
+    return contador;
+  }
+
+  void Somar(int quantos) {
+    if (!perfil_) {
+      return;
+    }
+    pendentes_ += std::clamp(quantos, 0, kMaximoPorVez);
+    if (!gravar_.IsRunning()) {
+      gravar_.Start(FROM_HERE, kGravarContagem, this, &Contador::Gravar);
+    }
+  }
+
+  // ProfileObserver: as preferências ainda gravam o que entra agora.
+  void OnProfileWillBeDestroyed(Profile* perfil) override {
+    gravar_.Stop();
+    Gravar();
+    perfil_observado_.Reset();
+    perfil_ = nullptr;
+  }
+
+ private:
+  void Gravar() {
+    if (pendentes_ == 0) {
+      return;
+    }
+    PrefService* prefs = perfil_->GetPrefs();
+    prefs->SetInt64(
+        espacos::kBarradosPref,
+        base::ClampAdd(prefs->GetInt64(espacos::kBarradosPref),
+                       std::exchange(pendentes_, 0)));
+  }
+
+  raw_ptr<Profile> perfil_;
+  int64_t pendentes_ = 0;
+  base::OneShotTimer gravar_;
+  base::ScopedObservation<Profile, ProfileObserver> perfil_observado_{this};
 };
 
-// Pasta das regras, ao lado do módulo: o pacote do Linux instala em
-// /usr/lib/norte/bloqueador, o instalador do Windows na pasta da versão
-// (ao lado do chrome.dll); numa compilação de desenvolvimento, um link pra
-// pacote/bloqueador no out/.
-Pasta LerPasta() {
-  Pasta lida;
-  base::FilePath exe;
-  if (!base::PathService::Get(base::DIR_MODULE, &exe)) {
-    return lida;
+// Janela anônima e de visitante não contam: nada delas fica gravado.
+void Barrou(content::WebContents* contents, int quantos) {
+  Profile* perfil = Profile::FromBrowserContext(contents->GetBrowserContext());
+  // Fechando, um Contador criado agora não veria mais o fim do perfil.
+  if (perfil->IsRegularProfile() && !perfil->ShutdownStarted()) {
+    Contador::De(perfil)->Somar(quantos);
   }
-  const base::FilePath pasta = exe.AppendASCII("bloqueador");
-  std::string cosmetico;
-  if (base::ReadFileToString(pasta.AppendASCII("cosmetico.txt"), &cosmetico)) {
-    lida.cosmetico = LerCosmetico(cosmetico, /*avisos=*/false);
-    lida.avisos = LerCosmetico(cosmetico, /*avisos=*/true);
+}
+
+// --- Carregar ----------------------------------------------------------------
+
+const base::OneShotEvent* PrimeiroIndicePendente() {
+  auto* servico = g_browser_process->subresource_filter_ruleset_service();
+  return servico ? servico->pending_first_index() : nullptr;
+}
+
+// A requisição da página corre em paralelo à indexação. Só a entrega da
+// resposta pode precisar esperar para que os scripts já usem o filtro.
+class PrimeiroIndice : public content::NavigationThrottle {
+ public:
+  explicit PrimeiroIndice(content::NavigationThrottleRegistry& registry)
+      : NavigationThrottle(registry) {}
+
+  ThrottleCheckResult WillProcessResponse() override {
+    const auto* pendente = PrimeiroIndicePendente();
+    const GURL& url = navigation_handle()->GetURL();
+    if (!pendente || !url.SchemeIsHTTPOrHTTPS() ||
+        navigation_handle()->IsDownload()) {
+      return PROCEED;
+    }
+    Profile* perfil = Profile::FromBrowserContext(
+        navigation_handle()->GetWebContents()->GetBrowserContext());
+    if (!Filtrar(perfil, url)) {
+      return PROCEED;
+    }
+    // Um disco lento não deve travar a primeira aba. Ao cancelar a navegação,
+    // o timer e o callback se desfazem junto com ela.
+    limite_.Start(FROM_HERE, base::Milliseconds(350), this,
+                  &PrimeiroIndice::Liberar);
+    pendente->Post(FROM_HERE, base::BindOnce(&PrimeiroIndice::Liberar,
+                                              fracos_.GetWeakPtr()));
+    return DEFER;
   }
+
+  const char* GetNameForLogging() override { return "NortePrimeiroIndice"; }
+
+ private:
+  void Liberar() {
+    limite_.Stop();
+    fracos_.InvalidateWeakPtrs();
+    Resume();
+  }
+
+  base::OneShotTimer limite_;
+  base::WeakPtrFactory<PrimeiroIndice> fracos_{this};
+};
+
+// Pasta das regras ao lado do executável, ou do chrome.dll no Windows.
+// Na compilação de desenvolvimento, um link para pacote/bloqueador.
+std::optional<subresource_filter::UnindexedRulesetInfo> LerRede(
+    const base::FilePath& pasta) {
   std::string versao;
   if (!base::ReadFileToString(pasta.AppendASCII("VERSAO"), &versao)) {
-    return lida;
+    return std::nullopt;
   }
   versao = std::string(base::TrimWhitespaceASCII(versao, base::TRIM_ALL));
   const base::FilePath regras = pasta.AppendASCII("Filtering Rules");
   if (versao.empty() || !base::PathExists(regras)) {
-    return lida;
+    return std::nullopt;
   }
   subresource_filter::UnindexedRulesetInfo info;
   info.content_version = versao;
   info.ruleset_path = regras;
   info.license_path = pasta.AppendASCII("LICENSE");
-  lida.rede = info;
-  return lida;
+  return info;
 }
 
-void Publicar(Pasta lida) {
-  Regras() = std::move(lida.cosmetico);
-  Avisos() = std::move(lida.avisos);
+void PublicarRede(
+    std::optional<subresource_filter::UnindexedRulesetInfo> rede) {
+  if (subresource_filter::RulesetService* servico =
+          g_browser_process->subresource_filter_ruleset_service()) {
+    if (rede) {
+      servico->IndexAndStoreAndPublishRulesetIfNeeded(*rede);
+    } else {
+      servico->FinishFirstIndex();
+    }
+  }
+}
+
+struct Listas {
+  std::unique_ptr<Cosmetico> cosmetico;
+  std::unique_ptr<Cosmetico> avisos;
+};
+
+Listas LerListas(const base::FilePath& pasta) {
+  std::string texto;
+  if (!base::ReadFileToString(pasta.AppendASCII("cosmetico.txt"), &texto)) {
+    return {};
+  }
+  return {LerCosmetico(texto, /*avisos=*/false),
+          LerCosmetico(texto, /*avisos=*/true)};
+}
+
+void PublicarListas(Listas listas) {
+  Regras() = std::move(listas.cosmetico);
+  Avisos() = std::move(listas.avisos);
   if (Regras()) {
     for (Escondedor* escondedor : Escondedor::Todos()) {
       escondedor->RegrasCarregadas();
     }
-  }
-  if (!lida.rede) {
-    return;
-  }
-  // O próprio serviço só indexa depois da partida, em segundo plano, e só
-  // quando a versão muda; até lá vale a última indexada.
-  if (subresource_filter::RulesetService* servico =
-          g_browser_process->subresource_filter_ruleset_service()) {
-    servico->IndexAndStoreAndPublishRulesetIfNeeded(*lida.rede);
   }
 }
 
 }  // namespace
 
 void CarregarListas() {
+  subresource_filter::ContentSubresourceFilterThrottleManager::
+      SetNavegadorBarrouCallback(base::BindRepeating(&Barrou));
+  base::FilePath exe;
+  if (!base::PathService::Get(base::DIR_MODULE, &exe)) {
+    PublicarRede(std::nullopt);
+    return;
+  }
+  const base::FilePath pasta = exe.AppendASCII("bloqueador");
+  // No primeiro uso, a rede pode começar a indexar sem esperar pela
+  // leitura de todos os seletores e avisos de cookies.
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce(&LerPasta), base::BindOnce(&Publicar));
+      base::BindOnce(&LerRede, pasta), base::BindOnce(&PublicarRede));
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&LerListas, pasta), base::BindOnce(&PublicarListas));
+}
+
+bool AguardarPrimeiroIndice(content::NavigationThrottleRegistry& registry) {
+  if (!registry.GetNavigationHandle().GetURL().SchemeIsHTTPOrHTTPS() ||
+      !PrimeiroIndicePendente()) {
+    return false;
+  }
+  registry.AddThrottle(std::make_unique<PrimeiroIndice>(registry));
+  return true;
 }
 
 void AcompanharAba(content::WebContents* contents) {

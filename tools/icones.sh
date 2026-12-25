@@ -62,7 +62,7 @@ for escala in 1 2; do
   base=$((16 * escala))
   favicon settings $base "chrome/app/theme/default_${escala}00_percent/common/favicon_settings.png"
   favicon download $base "chrome/app/theme/default_${escala}00_percent/common/favicon_downloads.png"
-  favicon puzzle $base "extensions/browser/resources/default_${escala}00_percent/favicon_extensions.png"
+  favicon blocks $base "extensions/browser/resources/default_${escala}00_percent/favicon_extensions.png"
 done
 for escala in 1 2 3; do
   base=$((16 * escala))

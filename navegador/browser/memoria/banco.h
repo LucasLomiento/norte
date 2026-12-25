@@ -3,7 +3,10 @@
 // sequência de fundo (memoria.cc); nada aqui fala com a interface.
 //
 // Uma linha por endereço (sem o fragmento e sem os parâmetros de
-// rastreio): voltar à página atualiza o texto e conta mais uma visita.
+// rastreio): voltar à página atualiza o texto e conta mais uma visita. À
+// parte fica em quais containers cada uma foi lida: o que se lê num
+// container some com ele, e só isso (o mesmo endereço lido em outro fica,
+// com o texto que tinha lá).
 //
 // Só depende do //base e do //sql: os testes rodam sem o navegador
 // (navegador_memoria_unittests).
@@ -117,6 +120,8 @@ class Banco {
   void EsquecerPeriodo(base::Time inicio, base::Time fim);
   // O site e os subdomínios.
   void EsquecerSite(const std::string& host);
+  // O que foi lido no container. A página lida também em outro continua, como
+  // foi vista lá.
   void EsquecerContainer(const std::string& container);
   void EsquecerTudo();
 
@@ -138,7 +143,20 @@ class Banco {
   bool Pronto();
   void Erro(int erro, sql::Statement* comando);
   bool CriarTabelas();
+  // Põe a tabela `leituras` em dia com as páginas: o arquivo é da versão 1, ou
+  // um Norte antigo escreveu nele depois.
+  bool AcertarLeituras();
+  bool LeiturasEmDia();
+  bool AnotarLeitura(int64_t id, const Leitura& leitura);
+  // O índice da busca com o título e o texto de agora.
+  bool Indexar(int64_t id,
+               const std::u16string& titulo,
+               const std::u16string& texto);
+  void MarcarSujo();
   void Apagar(const std::vector<int64_t>& ids);
+  // As duas dentro da transação de quem chama.
+  bool ApagarPagina(int64_t id);
+  bool TirarDoContainer(int64_t id, const std::string& container);
   std::vector<Resultado> Recentes(const Filtro& filtro);
   void Completar(std::vector<Resultado>& resultados,
                  const std::vector<texto::Termo>& termos,
@@ -150,6 +168,8 @@ class Banco {
   bool aberto_ = false;
   // O arquivo é de uma versão mais nova do Norte: fica como está.
   bool mais_novo_ = false;
+  // A abertura em curso achou o arquivo estragado (e não só o disco cheio).
+  bool estragado_ = false;
   int reaberturas_ = 0;
   // Páginas apagadas com as palavras ainda no arquivo (`Limpar`).
   bool sujo_ = false;

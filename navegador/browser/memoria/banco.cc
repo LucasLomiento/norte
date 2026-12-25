@@ -19,7 +19,10 @@ namespace navegador::memoria {
 
 namespace {
 
-constexpr int kVersao = 1;
+// 2: a tabela `leituras`. O Norte da versão 1 ainda abre o arquivo (só não
+// enxerga essa tabela): voltar uma versão não esconde a Memória da pessoa.
+constexpr int kVersao = 2;
+constexpr int kVersaoCompativel = 1;
 // Candidatos que a busca do FTS5 entrega pra ordenar aqui (relevância do
 // texto, mais o quanto a página é recente e lida).
 constexpr int kCandidatos = 300;
@@ -71,9 +74,12 @@ bool Banco::Abrir() {
   if (aberto_) {
     return true;
   }
+  // Uma abertura que falhou deixa o aviso posto.
+  db_.reset_error_callback();
   db_.set_error_callback(
       base::BindRepeating(&Banco::Erro, base::Unretained(this)));
   for (int tentativa = 0; tentativa < 2; ++tentativa) {
+    estragado_ = false;
     if (db_.Open(arquivo_)) {
       mais_novo_ = false;
       if (CriarTabelas()) {
@@ -81,7 +87,16 @@ bool Banco::Abrir() {
         // Apagou e o Norte fechou antes de limpar: fica pra próxima poda.
         int sujo = 0;
         sujo_ = meta_.GetValue(kChaveSujo, &sujo) && sujo != 0;
-        return true;
+        if (AcertarLeituras()) {
+          return true;
+        }
+        // Disco cheio, por exemplo: o arquivo fica como estava (sem as
+        // leituras em dia, excluir um container não acharia as páginas
+        // dele), e o próximo uso tenta de novo.
+        LOG(ERROR) << "Memória: não deu pra acertar as leituras";
+        aberto_ = false;
+        db_.Close();
+        return false;
       }
       if (mais_novo_) {
         // De uma versão mais nova do Norte (voltou pra uma antiga): não dá
@@ -92,6 +107,12 @@ bool Banco::Abrir() {
       }
     }
     db_.Close();
+    // Disco cheio ou só de leitura: abrir pode ter de gravar (tabela nova de
+    // uma versão do Norte), e a falha não é motivo pra apagar o que a pessoa
+    // guardou. O próximo uso tenta de novo.
+    if (!estragado_) {
+      break;
+    }
     sql::Database::Delete(arquivo_);
   }
   LOG(ERROR) << "Memória: não deu pra abrir " << arquivo_;
@@ -103,7 +124,11 @@ bool Banco::Abrir() {
 void Banco::Erro(int erro, sql::Statement* comando) {
   DLOG(ERROR) << "Memória: erro " << erro << ": " << db_.GetErrorMessage();
   // Abrindo, quem cuida é o `Abrir` (apaga o arquivo e tenta de novo).
-  if (!aberto_ || !Estragado(erro)) {
+  if (!aberto_) {
+    estragado_ |= Estragado(erro);
+    return;
+  }
+  if (!Estragado(erro)) {
     return;
   }
   LOG(ERROR) << "Memória: banco estragado (" << erro << "), zerando";
@@ -127,7 +152,9 @@ bool Banco::Pronto() {
 
 bool Banco::CriarTabelas() {
   sql::Transaction transacao(&db_);
-  if (!transacao.Begin() || !meta_.Init(&db_, kVersao, kVersao)) {
+  // Reabrindo (`Pronto`), o `Init` não aceita um que já foi usado.
+  meta_.Reset();
+  if (!transacao.Begin() || !meta_.Init(&db_, kVersao, kVersaoCompativel)) {
     return false;
   }
   if (meta_.GetCompatibleVersionNumber() > kVersao) {
@@ -165,7 +192,87 @@ bool Banco::CriarTabelas() {
              "pagina INTEGER PRIMARY KEY,"
              "quando INTEGER NOT NULL,"
              "imagem BLOB NOT NULL)") &&
+         // Em quais containers cada página foi lida, e quando. `titulo` e
+         // `texto` ficam vazios (NULL) na leitura que está em `paginas`; as
+         // outras guardam o que a página mostrava ali, pra ela voltar a isso
+         // se o container da última leitura for excluído.
+         db_.Execute(
+             "CREATE TABLE IF NOT EXISTS leituras("
+             "pagina INTEGER NOT NULL,"
+             "container TEXT NOT NULL,"
+             "ultima INTEGER NOT NULL,"
+             "espaco TEXT NOT NULL,"
+             "titulo TEXT,"
+             "texto TEXT,"
+             "PRIMARY KEY(pagina, container))") &&
+         db_.Execute(
+             "CREATE INDEX IF NOT EXISTS leituras_container "
+             "ON leituras(container)") &&
          transacao.Commit();
+}
+
+bool Banco::LeiturasEmDia() {
+  // Só pelos índices (as linhas das páginas levam o texto junto): a contagem
+  // acusa página que saiu, e a última lida, página que entrou ou mudou.
+  sql::Statement conferir(db_.GetUniqueStatement(
+      "SELECT (SELECT COUNT(*) FROM paginas) = "
+      "(SELECT COUNT(DISTINCT pagina) FROM leituras) AND NOT EXISTS("
+      "SELECT 1 FROM (SELECT id, container, ultima FROM paginas "
+      "ORDER BY ultima DESC LIMIT 1) p WHERE NOT EXISTS("
+      "SELECT 1 FROM leituras l WHERE l.pagina = p.id AND "
+      "l.container = p.container AND l.ultima = p.ultima))"));
+  return conferir.Step() && conferir.ColumnBool(0);
+}
+
+bool Banco::AcertarLeituras() {
+  const int versao = meta_.GetVersionNumber();
+  // Mais novo e compatível: quem fez a tabela cuida dela.
+  if (versao > kVersao || (versao == kVersao && LeiturasEmDia())) {
+    return true;
+  }
+  sql::Transaction transacao(&db_);
+  return transacao.Begin() &&
+         // De página apagada. O número dela pode já ser de outra: a leitura de
+         // antes de a página existir não é desta.
+         db_.Execute(
+             "DELETE FROM leituras WHERE NOT EXISTS("
+             "SELECT 1 FROM paginas p WHERE p.id = leituras.pagina AND "
+             "p.primeira <= leituras.ultima)") &&
+         // Da versão 1 só se sabe onde foi a última leitura.
+         db_.Execute(
+             "INSERT OR REPLACE INTO leituras(pagina, container, ultima, "
+             "espaco) SELECT id, container, ultima, espaco FROM paginas p "
+             "WHERE NOT EXISTS(SELECT 1 FROM leituras l WHERE "
+             "l.pagina = p.id AND l.container = p.container AND "
+             "l.ultima = p.ultima)") &&
+         meta_.SetVersionNumber(kVersao) && transacao.Commit();
+}
+
+bool Banco::AnotarLeitura(int64_t id, const Leitura& leitura) {
+  sql::Statement anotar(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "INSERT OR REPLACE INTO leituras(pagina, container, ultima, espaco) "
+      "VALUES(?, ?, ?, ?)"));
+  anotar.BindInt64(0, id);
+  anotar.BindString(1, leitura.container);
+  anotar.BindTime(2, leitura.quando);
+  anotar.BindString(3, leitura.espaco);
+  return anotar.Run();
+}
+
+bool Banco::Indexar(int64_t id,
+                    const std::u16string& titulo,
+                    const std::u16string& texto) {
+  sql::Statement tirar(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM busca WHERE rowid = ?"));
+  tirar.BindInt64(0, id);
+  sql::Statement por(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "INSERT INTO busca(rowid, titulo, texto) VALUES(?, ?, ?)"));
+  por.BindInt64(0, id);
+  por.BindString16(1, texto::Segmentar(titulo));
+  por.BindString16(2, texto::Segmentar(texto));
+  return tirar.Run() && por.Run();
 }
 
 void Banco::Lembrar(const Leitura& leitura) {
@@ -177,13 +284,37 @@ void Banco::Lembrar(const Leitura& leitura) {
     return;
   }
   sql::Statement achar(db_.GetCachedStatement(
-      SQL_FROM_HERE, "SELECT id, titulo, texto FROM paginas WHERE url = ?"));
-  achar.BindString(0, leitura.url);
+      SQL_FROM_HERE,
+      "SELECT p.id, p.container, p.titulo, p.texto, l.pagina IS NOT NULL "
+      "FROM paginas p LEFT JOIN leituras l "
+      "ON l.pagina = p.id AND l.container = ? WHERE p.url = ?"));
+  achar.BindString(0, leitura.container);
+  achar.BindString(1, leitura.url);
   if (achar.Step()) {
     const int64_t id = achar.ColumnInt64(0);
-    const bool mudou = achar.ColumnString16(1) != leitura.titulo ||
-                       achar.ColumnString16(2) != leitura.texto;
+    const std::string container = achar.ColumnString(1);
+    const std::u16string titulo = achar.ColumnString16(2);
+    const std::u16string texto = achar.ColumnString16(3);
+    const bool ja_lida_no_container = achar.ColumnBool(4);
     achar.Reset(/*clear_bound_vars=*/true);
+    // A releitura de um container que acabou de ser esquecido: a página ficou
+    // por causa de outro, e o que era dele não volta (ver abaixo).
+    if (!leitura.visita && !ja_lida_no_container) {
+      return;
+    }
+    if (container != leitura.container) {
+      sql::Statement guardar(db_.GetCachedStatement(
+          SQL_FROM_HERE,
+          "UPDATE leituras SET titulo = ?, texto = ? "
+          "WHERE pagina = ? AND container = ?"));
+      guardar.BindString16(0, titulo);
+      guardar.BindString16(1, texto);
+      guardar.BindInt64(2, id);
+      guardar.BindString(3, container);
+      if (!guardar.Run()) {
+        return;
+      }
+    }
     sql::Statement atualizar(db_.GetCachedStatement(
         SQL_FROM_HERE,
         "UPDATE paginas SET host = ?, titulo = ?, ultima = ?, "
@@ -197,24 +328,11 @@ void Banco::Lembrar(const Leitura& leitura) {
     atualizar.BindString(5, leitura.container);
     atualizar.BindString16(6, leitura.texto);
     atualizar.BindInt64(7, id);
-    if (!atualizar.Run()) {
-      return;
+    const bool mudou = titulo != leitura.titulo || texto != leitura.texto;
+    if (atualizar.Run() && AnotarLeitura(id, leitura) &&
+        (!mudou || Indexar(id, leitura.titulo, leitura.texto))) {
+      std::ignore = transacao.Commit();
     }
-    if (mudou) {
-      sql::Statement tirar(db_.GetCachedStatement(
-          SQL_FROM_HERE, "DELETE FROM busca WHERE rowid = ?"));
-      tirar.BindInt64(0, id);
-      sql::Statement por(db_.GetCachedStatement(
-          SQL_FROM_HERE,
-          "INSERT INTO busca(rowid, titulo, texto) VALUES(?, ?, ?)"));
-      por.BindInt64(0, id);
-      por.BindString16(1, texto::Segmentar(leitura.titulo));
-      por.BindString16(2, texto::Segmentar(leitura.texto));
-      if (!tirar.Run() || !por.Run()) {
-        return;
-      }
-    }
-    std::ignore = transacao.Commit();
     return;
   }
   achar.Reset(/*clear_bound_vars=*/true);
@@ -242,12 +360,8 @@ void Banco::Lembrar(const Leitura& leitura) {
     return;
   }
   const int64_t id = db_.GetLastInsertRowId();
-  sql::Statement por(db_.GetCachedStatement(
-      SQL_FROM_HERE, "INSERT INTO busca(rowid, titulo, texto) VALUES(?, ?, ?)"));
-  por.BindInt64(0, id);
-  por.BindString16(1, texto::Segmentar(leitura.titulo));
-  por.BindString16(2, texto::Segmentar(leitura.texto));
-  if (por.Run()) {
+  if (AnotarLeitura(id, leitura) &&
+      Indexar(id, leitura.titulo, leitura.texto)) {
     std::ignore = transacao.Commit();
   }
 }
@@ -429,10 +543,16 @@ std::vector<uint8_t> Banco::Miniatura(int64_t id) {
   return ler.Step() ? ler.ColumnBlobAsVector(0) : std::vector<uint8_t>();
 }
 
-void Banco::Apagar(const std::vector<int64_t>& ids) {
-  if (!ids.empty() && !sujo_) {
+void Banco::MarcarSujo() {
+  if (!sujo_) {
     sujo_ = true;
     std::ignore = meta_.SetValue(kChaveSujo, 1);
+  }
+}
+
+void Banco::Apagar(const std::vector<int64_t>& ids) {
+  if (!ids.empty()) {
+    MarcarSujo();
   }
   for (size_t comeco = 0; comeco < ids.size(); comeco += kLote) {
     sql::Transaction transacao(&db_);
@@ -441,16 +561,7 @@ void Banco::Apagar(const std::vector<int64_t>& ids) {
     }
     const size_t fim = std::min(ids.size(), comeco + kLote);
     for (size_t i = comeco; i < fim; ++i) {
-      sql::Statement busca(db_.GetCachedStatement(
-          SQL_FROM_HERE, "DELETE FROM busca WHERE rowid = ?"));
-      busca.BindInt64(0, ids[i]);
-      sql::Statement miniatura(db_.GetCachedStatement(
-          SQL_FROM_HERE, "DELETE FROM miniaturas WHERE pagina = ?"));
-      miniatura.BindInt64(0, ids[i]);
-      sql::Statement pagina(db_.GetCachedStatement(
-          SQL_FROM_HERE, "DELETE FROM paginas WHERE id = ?"));
-      pagina.BindInt64(0, ids[i]);
-      if (!busca.Run() || !miniatura.Run() || !pagina.Run()) {
+      if (!ApagarPagina(ids[i])) {
         return;
       }
     }
@@ -458,6 +569,22 @@ void Banco::Apagar(const std::vector<int64_t>& ids) {
       return;
     }
   }
+}
+
+bool Banco::ApagarPagina(int64_t id) {
+  sql::Statement busca(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM busca WHERE rowid = ?"));
+  busca.BindInt64(0, id);
+  sql::Statement miniatura(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM miniaturas WHERE pagina = ?"));
+  miniatura.BindInt64(0, id);
+  sql::Statement leituras(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM leituras WHERE pagina = ?"));
+  leituras.BindInt64(0, id);
+  sql::Statement pagina(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM paginas WHERE id = ?"));
+  pagina.BindInt64(0, id);
+  return busca.Run() && miniatura.Run() && leituras.Run() && pagina.Run();
 }
 
 void Banco::EsquecerPagina(int64_t id) {
@@ -503,6 +630,21 @@ void Banco::EsquecerEnderecosNoPeriodo(const std::vector<std::string>& urls,
     achar.Reset(/*clear_bound_vars=*/true);
   }
   Apagar(ids);
+  // Lida depois do período, mas nele também, em outro container.
+  sql::Statement leituras(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "DELETE FROM leituras WHERE pagina = "
+      "(SELECT id FROM paginas WHERE url = ?) AND ultima >= ? AND ultima < ?"));
+  for (const std::string& url : urls) {
+    leituras.BindString(0, url);
+    leituras.BindTime(1, inicio);
+    leituras.BindTime(2, fim.is_null() ? base::Time::Max() : fim);
+    // As palavras da leitura apagada podem estar ainda no índice.
+    if (leituras.Run() && db_.GetLastChangeCount() > 0) {
+      MarcarSujo();
+    }
+    leituras.Reset(/*clear_bound_vars=*/true);
+  }
 }
 
 void Banco::EsquecerPeriodo(base::Time inicio, base::Time fim) {
@@ -519,6 +661,14 @@ void Banco::EsquecerPeriodo(base::Time inicio, base::Time fim) {
     ids.push_back(achar.ColumnInt64(0));
   }
   Apagar(ids);
+  // Lida depois do período, mas nele também, em outro container.
+  sql::Statement leituras(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM leituras WHERE ultima >= ? AND ultima < ?"));
+  leituras.BindTime(0, inicio);
+  leituras.BindTime(1, fim.is_null() ? base::Time::Max() : fim);
+  if (leituras.Run() && db_.GetLastChangeCount() > 0) {
+    MarcarSujo();
+  }
 }
 
 void Banco::EsquecerSite(const std::string& host) {
@@ -544,14 +694,105 @@ void Banco::EsquecerContainer(const std::string& container) {
   if (!Pronto() || container.empty()) {
     return;
   }
-  sql::Statement achar(db_.GetCachedStatement(
-      SQL_FROM_HERE, "SELECT id FROM paginas WHERE container = ?"));
-  achar.BindString(0, container);
-  std::vector<int64_t> ids;
-  while (achar.Step()) {
-    ids.push_back(achar.ColumnInt64(0));
+  std::vector<int64_t> so_nele;
+  std::vector<int64_t> tambem_fora;
+  {
+    sql::Statement achar(db_.GetCachedStatement(
+        SQL_FROM_HERE,
+        "SELECT a.id, EXISTS(SELECT 1 FROM leituras l WHERE "
+        "l.pagina = a.id AND l.container <> ?) FROM ("
+        "SELECT id FROM paginas WHERE container = ? UNION "
+        "SELECT pagina FROM leituras WHERE container = ?) a"));
+    achar.BindString(0, container);
+    achar.BindString(1, container);
+    achar.BindString(2, container);
+    while (achar.Step()) {
+      (achar.ColumnBool(1) ? tambem_fora : so_nele)
+          .push_back(achar.ColumnInt64(0));
+    }
   }
-  Apagar(ids);
+  Apagar(so_nele);
+  if (!tambem_fora.empty()) {
+    // Mesmo as que já mostram a leitura de outro container: as palavras da
+    // que houve neste podem estar ainda no índice.
+    MarcarSujo();
+  }
+  for (size_t comeco = 0; comeco < tambem_fora.size(); comeco += kLote) {
+    sql::Transaction transacao(&db_);
+    if (!transacao.Begin()) {
+      return;
+    }
+    const size_t fim = std::min(tambem_fora.size(), comeco + kLote);
+    for (size_t i = comeco; i < fim; ++i) {
+      if (!TirarDoContainer(tambem_fora[i], container)) {
+        return;
+      }
+    }
+    if (!transacao.Commit()) {
+      return;
+    }
+  }
+}
+
+bool Banco::TirarDoContainer(int64_t id, const std::string& container) {
+  sql::Statement leitura(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "DELETE FROM leituras WHERE pagina = ? AND container = ?"));
+  leitura.BindInt64(0, id);
+  leitura.BindString(1, container);
+  // Não se sabe de qual leitura é a miniatura: a próxima visita tira outra.
+  sql::Statement miniatura(db_.GetCachedStatement(
+      SQL_FROM_HERE, "DELETE FROM miniaturas WHERE pagina = ?"));
+  miniatura.BindInt64(0, id);
+  if (!leitura.Run() || !miniatura.Run()) {
+    return false;
+  }
+  sql::Statement mostrada(db_.GetCachedStatement(
+      SQL_FROM_HERE, "SELECT container FROM paginas WHERE id = ?"));
+  mostrada.BindInt64(0, id);
+  if (!mostrada.Step()) {
+    return mostrada.Succeeded();
+  }
+  if (mostrada.ColumnString(0) != container) {
+    return true;
+  }
+
+  // A página mostrava a leitura deste container: volta à mais nova das outras.
+  sql::Statement outra(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "SELECT container, ultima, espaco, titulo, texto FROM leituras "
+      "WHERE pagina = ? AND texto IS NOT NULL ORDER BY ultima DESC LIMIT 1"));
+  outra.BindInt64(0, id);
+  if (!outra.Step()) {
+    // Um Norte antigo escreveu por cima sem guardar o texto: não dá pra
+    // mostrar o que era de lá, e o que tem é do container que saiu.
+    return outra.Succeeded() && ApagarPagina(id);
+  }
+  const std::string outro_container = outra.ColumnString(0);
+  const base::Time ultima = outra.ColumnTime(1);
+  const std::string espaco = outra.ColumnString(2);
+  const std::u16string titulo = outra.ColumnString16(3);
+  const std::u16string texto = outra.ColumnString16(4);
+  outra.Reset(/*clear_bound_vars=*/true);
+  sql::Statement voltar(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "UPDATE paginas SET container = ?, ultima = ?, "
+      "primeira = MIN(primeira, ?), espaco = ?, titulo = ?, texto = ? "
+      "WHERE id = ?"));
+  voltar.BindString(0, outro_container);
+  voltar.BindTime(1, ultima);
+  voltar.BindTime(2, ultima);
+  voltar.BindString(3, espaco);
+  voltar.BindString16(4, titulo);
+  voltar.BindString16(5, texto);
+  voltar.BindInt64(6, id);
+  sql::Statement esvaziar(db_.GetCachedStatement(
+      SQL_FROM_HERE,
+      "UPDATE leituras SET titulo = NULL, texto = NULL "
+      "WHERE pagina = ? AND container = ?"));
+  esvaziar.BindInt64(0, id);
+  esvaziar.BindString(1, outro_container);
+  return voltar.Run() && esvaziar.Run() && Indexar(id, titulo, texto);
 }
 
 void Banco::EsquecerTudo() {
@@ -564,6 +805,7 @@ void Banco::EsquecerTudo() {
     if (!transacao.Begin() ||
         !db_.Execute("INSERT INTO busca(busca) VALUES('delete-all')") ||
         !db_.Execute("DELETE FROM miniaturas") ||
+        !db_.Execute("DELETE FROM leituras") ||
         !db_.Execute("DELETE FROM paginas") || !transacao.Commit()) {
       return;
     }

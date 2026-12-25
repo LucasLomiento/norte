@@ -13,15 +13,34 @@ Norte is a Linux browser built on Chromium, with your tabs in a sidebar, **space
 ## Features
 
 - **Tabs in a sidebar.** Hide it with `Ctrl+S`; it comes back over the page when the pointer touches the left edge.
-- **Spaces.** Each space has its own tabs, pinned sites, folders, bookmarks and color. Switch with the name at the top of the sidebar, the side buttons of your mouse over it, or `Ctrl+Alt+←/→`.
+- **Spaces.** Each space has its own tabs, pinned sites, folders, bookmarks and color. Use `Alt + Mouse 4` for the previous space and `Alt + Mouse 5` for the next. Over the sidebar, the mouse buttons work without Alt. You can also click the space name or press `Ctrl+Alt+←/→`.
+- **Palette.** `Ctrl+Shift+A` searches tabs from every space, pinned sites, history, commands and quick math in a single field.
+- **`Ctrl+Tab` with thumbnails**, most recently used tab first.
 - **Containers.** Separate cookies and logins inside the same profile, like Firefox containers. A space can open its tabs in a container.
 - **Multiple profiles**, each in its own window.
 - **Ad and tracker blocker.** Uses EasyList, EasyPrivacy, EasyList Portuguese and uBlock Origin's fixes. It blocks requests, hides ad slots and repairs sites that depend on the blocked scripts. You can allow a site from its icon in the address bar.
-- **Customizable new tab**, with the time, the date and shortcuts: most visited, your own list or nothing.
+- **Erase parts of a site.** Right-click, choose "Apagar elementos deste site" (erase elements on this site) and click whatever bothers you. It stays erased on your next visits, and you can bring it back.
+- **Customizable new tab**, with the time, the date, shortcuts and recently closed tabs. Its light takes the space's color and changes with the time of day.
 - **Address bar in the site's color**, sampled from the top of the open page.
 - **Import from Zen:** containers, spaces, pinned sites, each container's cookies, passwords, bookmarks and history.
 - **Updates itself:** a notice at the bottom of the sidebar tells you when a new version is out.
 - **No AI features, no Google account and no usage statistics.**
+
+## Performance
+
+Measured on December 25, 2026 on the same machine, with fresh profiles and no extensions. Each browser runs as shipped: Norte with its blocker on, Zen without an ad blocker.
+
+| | Norte 83 | Zen 1.28 | Chromium 159 (Omarchy) |
+|---|---|---|---|
+| Opening a window | 0.23 s | 0.61 s | not measured |
+| Memory with 6 sites open | 1.18 GB | 1.76 GB | not measured |
+| Speedometer 3.1 (higher is better) | 36.5 | 43.2 | 55.9 |
+
+Norte still loses at Speedometer: the other two are compiled with optimizations (PGO and LTO) that it doesn't use.
+
+When a session reopens, only the tabs of the visible space load. With 20 tabs in three spaces, version 83 uses 711 MB and 18 processes; before, it was 1,148 MB and 30 processes.
+
+The tests run on a virtual screen with software rendering. On a machine with a graphics card the numbers will differ.
 
 ## Install
 

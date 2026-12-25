@@ -1,8 +1,8 @@
 diff --git i/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc w/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
-index 6f696e5d95..f8b656d07f 100644
+index deae01cae3..3f4e27338f 100644
 --- i/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
 +++ w/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
-@@ -103,6 +103,8 @@
+@@ -100,6 +100,8 @@
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/web_contents_user_data.h"
  #include "extensions/buildflags/buildflags.h"
@@ -11,7 +11,7 @@ index 6f696e5d95..f8b656d07f 100644
  #include "net/base/url_util.h"
  #include "net/traffic_annotation/network_traffic_annotation.h"
  #include "services/network/public/cpp/shared_url_loader_factory.h"
-@@ -788,6 +790,58 @@ void ChromeAutocompleteProviderClient::NewIncognitoWindow() {
+@@ -797,6 +799,58 @@ void ChromeAutocompleteProviderClient::NewIncognitoWindow() {
  #endif  // !BUILDFLAG(IS_ANDROID)
  }
  
@@ -71,10 +71,10 @@ index 6f696e5d95..f8b656d07f 100644
  #if !BUILDFLAG(IS_ANDROID)
    if (BrowserWindowInterface* const bwi =
 diff --git i/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h w/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h
-index a89d323d88..47576ec267 100644
+index b04a4f4e18..520cd9291e 100644
 --- i/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h
 +++ w/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h
-@@ -151,9 +151,18 @@ class ChromeAutocompleteProviderClient : public AutocompleteProviderClient {
+@@ -149,9 +149,18 @@ class ChromeAutocompleteProviderClient : public AutocompleteProviderClient {
        LensOverlaySuggestInputsCallback callback) const override;
    base::WeakPtr<AutocompleteProviderClient> GetWeakPtr() override;
    bool IsWebUiNtpEnabledForDesktopAndroid() const override;
@@ -94,10 +94,10 @@ index a89d323d88..47576ec267 100644
    void OpenIncognitoClearBrowsingDataDialog() override;
    void CloseIncognitoWindows() override;
 diff --git i/components/omnibox/browser/BUILD.gn w/components/omnibox/browser/BUILD.gn
-index f7aaba4a98..91bde43e30 100644
+index b5ed1478db..061d729f80 100644
 --- i/components/omnibox/browser/BUILD.gn
 +++ w/components/omnibox/browser/BUILD.gn
-@@ -282,6 +282,10 @@ static_library("browser") {
+@@ -285,6 +285,10 @@ static_library("browser") {
      "most_visited_sites_provider.h",
      "omnibox_client.cc",
      "omnibox_client.h",
@@ -109,10 +109,10 @@ index f7aaba4a98..91bde43e30 100644
      "omnibox_event_global_tracker.h",
      "omnibox_field_trial.cc",
 diff --git i/components/omnibox/browser/actions/omnibox_action.h w/components/omnibox/browser/actions/omnibox_action.h
-index 8fbca5ee28..fdf4e0a0ae 100644
+index c8eae6f9ac..f4455921a3 100644
 --- i/components/omnibox/browser/actions/omnibox_action.h
 +++ w/components/omnibox/browser/actions/omnibox_action.h
-@@ -107,6 +107,10 @@ class OmniboxAction : public base::RefCountedThreadSafe<OmniboxAction> {
+@@ -106,6 +106,10 @@ class OmniboxAction : public base::RefCountedThreadSafe<OmniboxAction> {
      // early exit. If this returns false, the caller should open the WebUI.
      virtual bool OpenJourneys(const std::string& query);
  
@@ -151,10 +151,10 @@ index bcbbff3b3e..6ad01a3b60 100644
   protected:
    const raw_ptr<OmniboxAction::Client> delegate_;
 diff --git i/components/omnibox/browser/autocomplete_classifier.cc w/components/omnibox/browser/autocomplete_classifier.cc
-index e717833b13..3c4c83942e 100644
+index fcefe378ff..8dd32808b5 100644
 --- i/components/omnibox/browser/autocomplete_classifier.cc
 +++ w/components/omnibox/browser/autocomplete_classifier.cc
-@@ -60,6 +60,8 @@ int AutocompleteClassifier::DefaultOmniboxProviders(bool is_low_memory_device) {
+@@ -59,6 +59,8 @@ int AutocompleteClassifier::DefaultOmniboxProviders(bool is_low_memory_device) {
        AutocompleteProvider::Type::kKeyword |
        AutocompleteProvider::Type::kOpenTab |
        AutocompleteProvider::Type::kFeaturedSearch |
@@ -164,10 +164,10 @@ index e717833b13..3c4c83942e 100644
        (omnibox_feature_configs::OmniboxUrlSuggestionsOnFocus::Get().enabled
             ? AutocompleteProvider::Type::kMostVisitedSites
 diff --git i/components/omnibox/browser/autocomplete_controller.cc w/components/omnibox/browser/autocomplete_controller.cc
-index 6057740766..c71a88727d 100644
+index 60fd8cd4dd..6208959368 100644
 --- i/components/omnibox/browser/autocomplete_controller.cc
 +++ w/components/omnibox/browser/autocomplete_controller.cc
-@@ -99,6 +99,7 @@
+@@ -97,6 +97,7 @@
  #include "components/search_engines/template_url_starter_pack_data.h"
  #include "components/strings/grit/components_strings.h"
  #include "components/url_formatter/elide_url.h"
@@ -175,7 +175,7 @@ index 6057740766..c71a88727d 100644
  #include "net/base/url_util.h"
  #include "net/http/http_util.h"
  #include "third_party/metrics_proto/omnibox_focus_type.pb.h"
-@@ -1542,6 +1543,11 @@ void AutocompleteController::InitializeSyncProviders(int provider_types) {
+@@ -1521,6 +1522,11 @@ void AutocompleteController::InitializeSyncProviders(int provider_types) {
      providers_.push_back(
          base::MakeRefCounted<CrossDeviceTabProvider>(provider_client_.get()));
    }
@@ -223,10 +223,10 @@ index 302f57cdc7..2c039b8d8f 100644
      // When adding a value here, also update:
      // - omnibox_event.proto
 diff --git i/components/omnibox/browser/autocomplete_provider_client.cc w/components/omnibox/browser/autocomplete_provider_client.cc
-index 68d75c98d3..b1e7dff5dc 100644
+index 37656b49a3..9cbb5dd7df 100644
 --- i/components/omnibox/browser/autocomplete_provider_client.cc
 +++ w/components/omnibox/browser/autocomplete_provider_client.cc
-@@ -118,3 +118,13 @@ bool AutocompleteProviderClient::ShouldOpenComposeboxForAskG() const {
+@@ -114,3 +114,13 @@ bool AutocompleteProviderClient::ShouldOpenComposeboxForAskG() const {
  }
  
  void AutocompleteProviderClient::OpenComposeboxForAskG() {}
@@ -241,7 +241,7 @@ index 68d75c98d3..b1e7dff5dc 100644
 +    default;
 +NavegadorLembranca::~NavegadorLembranca() = default;
 diff --git i/components/omnibox/browser/autocomplete_provider_client.h w/components/omnibox/browser/autocomplete_provider_client.h
-index 8780e00050..88cb21b7f5 100644
+index b5e09fac90..bfbae71678 100644
 --- i/components/omnibox/browser/autocomplete_provider_client.h
 +++ w/components/omnibox/browser/autocomplete_provider_client.h
 @@ -7,15 +7,18 @@
@@ -263,7 +263,7 @@ index 8780e00050..88cb21b7f5 100644
  
  class AiModeButtonService;
  class AimEligibilityService;
-@@ -86,10 +89,49 @@ class TabGroupSyncService;
+@@ -82,10 +85,49 @@ class TabGroupSyncService;
  
  class TemplateURLService;
  
@@ -332,10 +332,10 @@ index 4fad769790..c1d4eb3f2a 100644
    // http/https/ftp, we shouldn't send it.  Sending things like file: and data:
    // is both a waste of time and a disclosure of potentially private, local
 diff --git i/components/omnibox/browser/shortcuts_backend.cc w/components/omnibox/browser/shortcuts_backend.cc
-index dc48be1a64..3ecb2312e7 100644
+index 5e9ee6225f..d16bd0ed99 100644
 --- i/components/omnibox/browser/shortcuts_backend.cc
 +++ w/components/omnibox/browser/shortcuts_backend.cc
-@@ -349,6 +349,14 @@ void ShortcutsBackend::AddOrUpdateShortcut(const std::u16string& text,
+@@ -350,6 +350,14 @@ void ShortcutsBackend::AddOrUpdateShortcut(const std::u16string& text,
      return;
    }
  

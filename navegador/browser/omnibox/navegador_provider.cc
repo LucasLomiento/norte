@@ -386,7 +386,49 @@ bool PareceHexadecimal(std::u16string_view texto) {
   return false;
 }
 
+// Só dígitos, um traço e só dígitos, no feitio de CEP (01310-100), telefone
+// (99999-1234) ou ano e mês (2026-12). Quatro com quatro pode ser telefone
+// (3333-4444) ou conta (5000-1200): fica como duvidosa, depois da busca.
+bool PareceCodigo(std::u16string_view texto) {
+  const size_t traco = texto.find(u'-');
+  if (traco == std::u16string_view::npos) {
+    return false;
+  }
+  const std::u16string_view a = texto.substr(0, traco);
+  const std::u16string_view b = texto.substr(traco + 1);
+  if (!std::ranges::all_of(a, base::IsAsciiDigit<char16_t>) ||
+      !std::ranges::all_of(b, base::IsAsciiDigit<char16_t>)) {
+    return false;
+  }
+  if (a.size() == 5 && (b.size() == 3 || b.size() == 4)) {
+    return true;
+  }
+  return a.size() == 4 && (a.starts_with(u"19") || a.starts_with(u"20")) &&
+         b.size() == 2 && b >= u"01" && b <= u"12";
+}
+
 }  // namespace
+
+// static
+bool NavegadorProvider::ContaDuvidosa(std::u16string_view texto) {
+  texto = base::TrimWhitespace(texto, base::TRIM_ALL);
+  if (texto.starts_with(u"=") ||
+      texto.find(u' ') != std::u16string_view::npos) {
+    return false;
+  }
+  // Só os sinais que servem pra outra coisa (data, CNPJ, código).
+  size_t sinais = 0;
+  for (char16_t c : texto) {
+    if (base::IsAsciiDigit(c) || c == u'.' || c == u',') {
+      continue;
+    }
+    if (c != u'/' && c != u'-' && c != u'%') {
+      return false;
+    }
+    ++sinais;
+  }
+  return sinais > 0;
+}
 
 NavegadorProvider::NavegadorProvider(AutocompleteProviderClient* client)
     : AutocompleteProvider(AutocompleteProvider::Type::kNavegador),
@@ -402,6 +444,8 @@ std::optional<std::u16string> NavegadorProvider::Calcular(
   // Começar com "=" também vale ("=2+2").
   if (texto.starts_with(u"=")) {
     texto.remove_prefix(1);
+  } else if (PareceCodigo(texto)) {
+    return std::nullopt;
   }
   if (texto.empty() || texto.size() > 200 ||
       (!base::IsAsciiDigit(texto.back()) && texto.back() != u')' &&

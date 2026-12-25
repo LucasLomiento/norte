@@ -657,7 +657,7 @@ void Aplicar(Profile* perfil,
             : std::string();
     std::optional<espacos::Espaco> achado;
     for (const espacos::Espaco& daqui : espacos::Todos(perfil)) {
-      if (MesmoNome(daqui.nome, e.nome)) {
+      if (!daqui.temporario && MesmoNome(daqui.nome, e.nome)) {
         achado = daqui;
       }
     }
@@ -722,7 +722,7 @@ void Aplicar(Profile* perfil,
                                         ? container_daqui[f.container]
                                         : std::string();
       for (const espacos::Espaco& e : espacos::Todos(perfil)) {
-        if (espaco.empty() && e.container == container) {
+        if (espaco.empty() && !e.temporario && e.container == container) {
           espaco = e.id;
         }
       }

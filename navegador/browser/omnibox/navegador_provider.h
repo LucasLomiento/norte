@@ -47,6 +47,9 @@ class NavegadorProvider : public AutocompleteProvider {
   // testes.
   static std::optional<std::u16string> Calcular(std::u16string_view texto,
                                                 bool virgula_padrao);
+  // A conta também se lê de outro jeito ("24/12", "5000-1200", "100%")? Sem
+  // "=" nem espaço, quem pergunta não deve pôr o resultado na frente.
+  static bool ContaDuvidosa(std::u16string_view texto);
 
  private:
   ~NavegadorProvider() override;

@@ -14,18 +14,16 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/no_destructor.h"
-#include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/cancelable_task_tracker.h"
-#include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
@@ -35,8 +33,6 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
-#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
-#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/favicon/core/favicon_service.h"
 #include "components/favicon_base/favicon_types.h"
@@ -53,71 +49,66 @@
 #include "navegador/browser/ui/containers/containers_ui.h"
 #include "navegador/browser/ui/containers/espaco.h"
 #include "navegador/browser/ui/links.h"
+#include "navegador/browser/ui/painel_central.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkRRect.h"
+#include "ui/base/base_window.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/image_model.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
-#include "ui/compositor/layer.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
-#include "ui/gfx/animation/animation.h"
 #include "ui/gfx/canvas.h"
-#include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
-#include "ui/gfx/geometry/transform.h"
 #include "ui/gfx/image/image.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/range/range.h"
 #include "ui/gfx/render_text.h"
-#include "ui/gfx/shadow_value.h"
-#include "ui/gfx/skia_paint_util.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/accessibility/view_accessibility.h"
-#include "ui/views/animation/animation_builder.h"
-#include "ui/views/background.h"
-#include "ui/views/border.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/textfield/textfield.h"
-#include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/view.h"
-#include "ui/views/view_class_properties.h"
+#include "ui/views/view_utils.h"
 #include "ui/views/widget/widget.h"
-#include "ui/views/widget/widget_observer.h"
 #include "url/gurl.h"
 
 namespace navegador::memoria {
 
 namespace {
 
+using painel::Cor;
+using painel::Escrever;
+using painel::Escuro;
+using painel::Fonte;
+using painel::kCabecalho;
+using painel::kRodape;
+using painel::Texto;
+
 // --- Medidas -----------------------------------------------------------------
 
-constexpr int kRaio = 14;
-// Folga do cartão até a borda da página.
-constexpr int kMargem = 28;
 constexpr int kLarguraMaxima = 980;
 constexpr int kAlturaMaxima = 700;
-constexpr int kCabecalho = 60;
 constexpr int kFiltros = 44;
-constexpr int kRodape = 36;
+constexpr int kCabecalhoCompacto = 500;
 // O detalhe do resultado à direita, quando o cartão é largo.
 constexpr int kLarguraDoDetalhe = 330;
 constexpr int kComDetalhe = 860;
@@ -142,29 +133,12 @@ enum class Periodo { kTudo = 0, kHoje = 1, kSemana = 2, kMes = 3 };
 constexpr std::array<std::u16string_view, 4> kNomesDosPeriodos = {
     u"Tudo", u"Hoje", u"7 dias", u"30 dias"};
 
-gfx::FontList Fonte(int tamanho,
-                    gfx::Font::Weight peso = gfx::Font::Weight::NORMAL) {
-  return gfx::FontList()
-      .DeriveWithSizeDelta(tamanho - gfx::FontList().GetFontSize())
-      .DeriveWithWeight(peso);
-}
-
 // Títulos na Bricolage Grotesque (a fonte de marca, que vai no pacote).
 gfx::FontList FonteTitulo(int tamanho) {
   return gfx::FontList({"Bricolage Grotesque",
                         gfx::FontList().GetPrimaryFont().GetFontName()},
                        gfx::Font::NORMAL, tamanho,
                        gfx::Font::Weight::SEMIBOLD);
-}
-
-bool Escuro(const views::View* view) {
-  const ui::ColorProvider* cores = view->GetColorProvider();
-  return !cores ||
-         color_utils::IsDark(cores->GetColor(ui::kColorSysSurface));
-}
-
-SkColor Cor(const views::View* view, ui::ColorId id) {
-  return view->GetColorProvider()->GetColor(id);
 }
 
 // --- Datas, em português -------------------------------------------------------
@@ -268,43 +242,6 @@ std::u16string TempoDeLeitura(int segundos) {
 
 // --- Desenho -----------------------------------------------------------------
 
-std::unique_ptr<gfx::RenderText> Texto(std::u16string_view texto,
-                                       const gfx::FontList& fonte,
-                                       SkColor cor,
-                                       const gfx::Rect& area,
-                                       size_t linhas,
-                                       int entrelinha,
-                                       gfx::ElideBehavior corte) {
-  std::unique_ptr<gfx::RenderText> render = gfx::RenderText::CreateRenderText();
-  render->SetText(texto);
-  render->SetFontList(fonte);
-  render->SetColor(cor);
-  render->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  render->SetCursorEnabled(false);
-  if (linhas > 1) {
-    render->SetMultiline(true);
-    render->SetMaxLines(linhas);
-    render->SetWordWrapBehavior(gfx::WRAP_LONG_WORDS);
-    render->SetMinLineHeight(entrelinha);
-    // Do alto da área (no meio, um título de uma linha só descia em cima
-    // do que vem embaixo dele).
-    render->SetVerticalAlignment(gfx::ALIGN_TOP);
-  }
-  render->SetElideBehavior(corte);
-  render->SetDisplayRect(area);
-  return render;
-}
-
-// Uma linha de texto cortada com "…" (ou no meio, pra endereço).
-void Escrever(gfx::Canvas* canvas,
-              std::u16string_view texto,
-              const gfx::FontList& fonte,
-              SkColor cor,
-              const gfx::Rect& area,
-              gfx::ElideBehavior corte = gfx::ELIDE_TAIL) {
-  Texto(texto, fonte, cor, area, 1, 0, corte)->Draw(canvas);
-}
-
 // O trecho com as palavras achadas marcadas (cor e peso do acento, com um
 // fundo de marca-texto por baixo), em até `linhas` linhas. Devolve a altura
 // usada.
@@ -404,30 +341,6 @@ void DesenharMiniatura(gfx::Canvas* canvas,
   gfx::RectF borda = caixa;
   borda.Inset(0.5f);
   canvas->DrawRoundRect(borda, raio, contorno);
-}
-
-// Tecla desenhada ("esc", "↵"): o texto num retângulo de contorno.
-int DesenharTecla(gfx::Canvas* canvas,
-                  const views::View* view,
-                  std::u16string_view texto,
-                  int x,
-                  int centro_y) {
-  const gfx::FontList fonte = Fonte(11, gfx::Font::Weight::MEDIUM);
-  const int largura =
-      std::max(18, gfx::GetStringWidth(texto, fonte) + 10);
-  const gfx::Rect caixa(x, centro_y - 9, largura, 18);
-  cc::PaintFlags contorno;
-  contorno.setAntiAlias(true);
-  contorno.setStyle(cc::PaintFlags::kStroke_Style);
-  contorno.setStrokeWidth(1);
-  contorno.setColor(Cor(view, ui::kColorSysDivider));
-  gfx::RectF borda(caixa);
-  borda.Inset(0.5f);
-  canvas->DrawRoundRect(borda, 5, contorno);
-  canvas->DrawStringRectWithFlags(texto, fonte,
-                                  Cor(view, ui::kColorSysOnSurfaceSubtle),
-                                  caixa, gfx::Canvas::TEXT_ALIGN_CENTER);
-  return largura;
 }
 
 // --- Peças --------------------------------------------------------------------
@@ -636,43 +549,44 @@ class Vazio : public views::View {
     }
   }
 
-  gfx::Size CalculatePreferredSize(
-      const views::SizeBounds& disponivel) const override {
-    return gfx::Size(0, 300);
-  }
-
   void Layout(PassKey) override {
     if (botao_) {
       const gfx::Size tamanho = botao_->GetPreferredSize();
-      botao_->SetBounds((width() - tamanho.width()) / 2, AlturaDoTexto() + 18,
+      const int y = Compacto() ? InicioDoTexto() + 3 * 19 + 4 : 246;
+      botao_->SetBounds((width() - tamanho.width()) / 2, y,
                         tamanho.width(), tamanho.height());
     }
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
     const int centro = width() / 2;
-    // O símbolo num círculo suave.
-    cc::PaintFlags circulo;
-    circulo.setAntiAlias(true);
-    circulo.setColor(Cor(this, ui::kColorSysSurface4));
-    canvas->DrawCircle(gfx::PointF(centro, 72), 30, circulo);
-    const gfx::ImageSkia simbolo = gfx::CreateVectorIcon(
-        *icone_, 26, Cor(this, ui::kColorSysOnSurfaceSecondary));
-    canvas->DrawImageInt(simbolo, centro - 13, 72 - 13);
+    // Com pouca altura, dê prioridade à explicação e ao botão.
+    if (!Compacto()) {
+      cc::PaintFlags circulo;
+      circulo.setAntiAlias(true);
+      circulo.setColor(Cor(this, ui::kColorSysSurface4));
+      canvas->DrawCircle(gfx::PointF(centro, 72), 30, circulo);
+      const gfx::ImageSkia simbolo = gfx::CreateVectorIcon(
+          *icone_, 26, Cor(this, ui::kColorSysOnSurfaceSecondary));
+      canvas->DrawImageInt(simbolo, centro - 13, 72 - 13);
+    }
     canvas->DrawStringRectWithFlags(
         titulo_, FonteTitulo(18), Cor(this, ui::kColorSysOnSurface),
-        gfx::Rect(24, 118, width() - 48, 26), gfx::Canvas::TEXT_ALIGN_CENTER);
+        gfx::Rect(24, InicioDoTexto() - 34, width() - 48, 26),
+        gfx::Canvas::TEXT_ALIGN_CENTER);
     const int largura = std::min(width() - 64, 440);
     std::unique_ptr<gfx::RenderText> texto =
         Texto(texto_, Fonte(13), Cor(this, ui::kColorSysOnSurfaceSecondary),
-              gfx::Rect(centro - largura / 2, 152, largura, 80), 4, 19,
+              gfx::Rect(centro - largura / 2, InicioDoTexto(), largura, 80),
+              botao_ && Compacto() ? 3 : 4, 19,
               gfx::ELIDE_TAIL);
     texto->SetHorizontalAlignment(gfx::ALIGN_CENTER);
     texto->Draw(canvas);
   }
 
  private:
-  int AlturaDoTexto() const { return 152 + 4 * 19; }
+  bool Compacto() const { return height() < (botao_ ? 288 : 240); }
+  int InicioDoTexto() const { return Compacto() ? 38 : 152; }
 
   const raw_ref<const gfx::VectorIcon> icone_;
   const std::u16string titulo_;
@@ -700,6 +614,14 @@ class Ficha : public views::Button {
     if (escolhida_ != escolhida) {
       escolhida_ = escolhida;
       SchedulePaint();
+    }
+  }
+
+  void OnBoundsChanged(const gfx::Rect& anteriores) override {
+    views::Button::OnBoundsChanged(anteriores);
+    if (bolinha_) {
+      SetTooltipText(width() < GetPreferredSize().width() ? texto_
+                                                         : std::u16string());
     }
   }
 
@@ -731,10 +653,8 @@ class Ficha : public views::Button {
     }
     int x = 12;
     if (bolinha_) {
-      cc::PaintFlags cor;
-      cor.setAntiAlias(true);
-      cor.setColor(bolinha_);
-      canvas->DrawCircle(gfx::PointF(x + 4, height() / 2.0f), 4, cor);
+      containers::PintarBolinha(canvas, gfx::PointF(x + 4, height() / 2.0f), 4,
+                                bolinha_, Cor(this, ui::kColorSysSurface));
       x += 14;
     }
     canvas->DrawStringRectWithFlags(
@@ -892,82 +812,17 @@ class Detalhe : public views::View {
 BEGIN_METADATA(Detalhe)
 END_METADATA
 
-// O campo de busca: o Tab troca o período (vai pro HandleKeyEvent do
-// painel), em vez de levar o foco pra fora, como o FocusManager faria.
-class CampoDeBusca : public views::Textfield {
-  METADATA_HEADER(CampoDeBusca, views::Textfield)
-
- public:
-  bool SkipDefaultKeyEventProcessing(const ui::KeyEvent& tecla) override {
-    return (tecla.key_code() == ui::VKEY_TAB && !tecla.IsControlDown()) ||
-           views::Textfield::SkipDefaultKeyEventProcessing(tecla);
-  }
-};
-
-BEGIN_METADATA(CampoDeBusca)
-END_METADATA
-
-// A tecla e o que ela faz, no rodapé.
-struct Dica {
-  std::u16string_view tecla;
-  std::u16string_view faz;
-};
-constexpr Dica kDicas[] = {
-    {u"↑↓", u"escolher"},     {u"↵", u"abrir no trecho"},
-    {u"⇧↵", u"nesta aba"},    {u"Ctrl ↵", u"em segundo plano"},
-    {u"⇧Del", u"esquecer"},   {u"Tab", u"período"},
-};
-
-class Rodape : public views::View {
-  METADATA_HEADER(Rodape, views::View)
-
- public:
-  Rodape() { SetCanProcessEventsWithinSubtree(false); }
-
-  void OnPaint(gfx::Canvas* canvas) override {
-    cc::PaintFlags fio;
-    fio.setColor(Cor(this, ui::kColorSysDivider));
-    canvas->DrawRect(gfx::RectF(0, 0, width(), 1), fio);
-    const int centro = height() / 2;
-    // À direita: onde fica guardado.
-    const gfx::FontList fonte = Fonte(12);
-    const std::u16string local = u"Só neste computador · sem IA";
-    const int largura_local = gfx::GetStringWidth(local, fonte);
-    const int x_local = width() - 18 - largura_local;
-    const gfx::ImageSkia cadeado = gfx::CreateVectorIcon(
-        icones_menu::kLockIcon, 13, Cor(this, ui::kColorSysOnSurfaceSubtle));
-    canvas->DrawImageInt(cadeado, x_local - 19, centro - 7);
-    canvas->DrawStringRectWithFlags(
-        local, fonte, Cor(this, ui::kColorSysOnSurfaceSubtle),
-        gfx::Rect(x_local, 0, largura_local, height()), 0);
-    // À esquerda, as teclas (as que cabem antes do texto da direita).
-    int x = 18;
-    for (const Dica& dica : kDicas) {
-      const int largura_faz = gfx::GetStringWidth(dica.faz, fonte);
-      if (x + 40 + largura_faz > x_local - 40) {
-        break;
-      }
-      x += DesenharTecla(canvas, this, dica.tecla, x, centro) + 6;
-      canvas->DrawStringRectWithFlags(
-          dica.faz, fonte, Cor(this, ui::kColorSysOnSurfaceSubtle),
-          gfx::Rect(x, 0, largura_faz, height()), 0);
-      x += largura_faz + 16;
-    }
-  }
-};
-
-BEGIN_METADATA(Rodape)
-END_METADATA
+// O rodapé.
+constexpr auto kDicas = std::to_array<painel::Dica>({
+    {u"↑↓", u"escolher"},
+    {u"↵", u"abrir no trecho"},
+    {u"⇧↵", u"nesta aba"},
+    {u"Ctrl ↵", u"em segundo plano"},
+    {u"⇧Del", u"esquecer"},
+    {u"Tab", u"período"},
+});
 
 // --- O painel -------------------------------------------------------------------
-
-class Painel;
-
-std::map<BrowserWindowInterface*, raw_ptr<Painel>>& Paineis() {
-  static base::NoDestructor<std::map<BrowserWindowInterface*, raw_ptr<Painel>>>
-      paineis;
-  return *paineis;
-}
 
 // Comandos do menu do botão direito num resultado.
 enum Comando {
@@ -979,41 +834,22 @@ enum Comando {
   kNaoLembrarDoSite,
 };
 
-class Painel : public views::View,
+class Painel : public painel::PainelCentral,
                public Contexto,
-               public views::TextfieldController,
                public views::ContextMenuController,
-               public ui::SimpleMenuModel::Delegate,
-               public TabStripModelObserver,
-               public views::WidgetObserver {
-  METADATA_HEADER(Painel, views::View)
+               public ui::SimpleMenuModel::Delegate {
+  METADATA_HEADER(Painel, painel::PainelCentral)
 
  public:
-  Painel(BrowserWindowInterface* browser, BrowserView* janela)
-      : browser_(browser),
+  explicit Painel(BrowserWindowInterface* browser)
+      : painel::PainelCentral(browser,
+                              visual::kIdMemoria,
+                              icones_menu::kBookTextIcon),
         perfil_(browser->GetProfile()),
         anonima_(browser->GetProfile()->IsOffTheRecord()),
         espaco_(containers::EspacoFocado(browser).value_or(std::string())) {
-    SetID(visual::kIdMemoria);
-    SetPaintToLayer();
-    layer()->SetFillsBoundsOpaquely(false);
-    layer()->SetBackgroundBlur(8);
-
-    // Cabeçalho: lupa, campo e o estado da busca.
-    lupa_ = AddChildView(std::make_unique<views::View>());
-    lupa_->SetCanProcessEventsWithinSubtree(false);
-    campo_ = AddChildView(std::make_unique<CampoDeBusca>());
-    campo_->SetController(this);
-    campo_->SetBorder(views::CreateEmptyBorder(gfx::Insets()));
-    campo_->SetBackgroundEnabled(false);
-    campo_->SetFontList(Fonte(18));
-    campo_->SetPlaceholderText(anonima_
-                                   ? u"A Memória não funciona na janela anônima"
-                                   : u"O que você lembra de ter lido?");
-    campo_->SetTextColorId(ui::kColorSysOnSurface);
-    campo_->SetPlaceholderTextColorId(ui::kColorSysOnSurfaceSubtle);
-    campo_->GetViewAccessibility().SetName(u"Buscar na Memória");
-    campo_->SetReadOnly(anonima_);
+    campo()->GetViewAccessibility().SetName(u"Buscar na Memória");
+    campo()->SetReadOnly(anonima_);
 
     // Filtros: o período e "Só este espaço".
     for (size_t i = 0; i < kNomesDosPeriodos.size(); ++i) {
@@ -1059,69 +895,9 @@ class Painel : public views::View,
                             WindowOpenDisposition::kCurrentTab),
         base::BindRepeating(&Painel::EsquecerEscolhida,
                             base::Unretained(this))));
-    rodape_ = AddChildView(std::make_unique<Rodape>());
-
-    browser_->GetTabStripModel()->AddObserver(this);
-    janela_widget_.Observe(janela->GetWidget());
-    Paineis()[browser_] = this;
-  }
-
-  ~Painel() override {
-    if (auto it = Paineis().find(browser_);
-        it != Paineis().end() && it->second == this) {
-      Paineis().erase(it);
-    }
-    if (!janela_fechando_) {
-      browser_->GetTabStripModel()->RemoveObserver(this);
-    }
-  }
-
-  // Abre (primeira vez) ou volta pro campo, com `consulta`.
-  void Focar(const std::u16string& consulta) {
-    if (!consulta.empty() || primeira_vez_) {
-      campo_->SetText(consulta);
-    }
-    campo_->SelectAll(/*reversed=*/false);
-    campo_->RequestFocus();
-    if (primeira_vez_) {
-      primeira_vez_ = false;
-      Aparecer();
-      if (!anonima_) {
-        Resumir(perfil_, base::BindOnce(&Painel::Resumiu,
-                                        weak_factory_.GetWeakPtr()));
-      }
-      Buscar();
-    }
-  }
-
-  bool fechando() const { return fechando_; }
-
-  // Some esmaecendo e sai da janela (fora da pilha de quem pediu).
-  void Fechar() {
-    if (fechando_) {
-      return;
-    }
-    fechando_ = true;
-    SetCanProcessEventsWithinSubtree(false);
-    // O foco volta pra página antes (senão fica em lugar nenhum).
-    if (!janela_fechando_) {
-      if (content::WebContents* ativa =
-              browser_->GetTabStripModel()->GetActiveWebContents()) {
-        ativa->Focus();
-      }
-    }
-    const base::TimeDelta tempo =
-        gfx::Animation::RichAnimationDuration(base::Milliseconds(110));
-    if (tempo.is_zero() || janela_fechando_) {
-      Tirar();
-      return;
-    }
-    views::AnimationBuilder()
-        .OnEnded(base::BindOnce(&Painel::Tirar, weak_factory_.GetWeakPtr()))
-        .OnAborted(base::BindOnce(&Painel::Tirar, weak_factory_.GetWeakPtr()))
-        .Once()
-        .SetDuration(tempo)
-        .SetOpacity(layer(), 0.0f, gfx::Tween::EASE_IN);
+    rodape_ = AddChildView(
+        std::make_unique<painel::Rodape>(u"Só neste computador · sem IA"));
+    rodape_->SetDicas(std::vector<painel::Dica>(kDicas.begin(), kDicas.end()));
   }
 
   // --- Contexto ---------------------------------------------------------------
@@ -1200,10 +976,11 @@ class Painel : public views::View,
   // --- views::View --------------------------------------------------------------
 
   // O cartão: no alto da página, centrado, com folga dos lados.
-  gfx::Rect Cartao() const {
+  gfx::Rect Cartao() const override {
     const gfx::Rect area = GetLocalBounds();
     const int largura =
-        std::min(kLarguraMaxima, std::max(320, area.width() - 2 * kMargem));
+        std::min(kLarguraMaxima,
+                 std::max(320, area.width() - 2 * painel::kMargem));
     const int cima = std::clamp(area.height() * 7 / 100, 16, 72);
     int altura =
         std::min(kAlturaMaxima, std::max(260, area.height() - cima - 24));
@@ -1215,13 +992,37 @@ class Painel : public views::View,
                      largura, altura);
   }
 
+  void AjustarAviso(int altura) {
+    if (lista_->children().size() == 1) {
+      if (auto* aviso = views::AsViewClass<Vazio>(lista_->children().front())) {
+        // A lista tem seis pixels de margem de cada lado na vertical.
+        aviso->SetPreferredSize(gfx::Size(0, std::clamp(altura - 12, 132, 300)));
+      }
+    }
+  }
+
   void Layout(PassKey) override {
     const gfx::Rect cartao = Cartao();
     int y = cartao.y();
-    lupa_->SetBounds(cartao.x() + 22, y + (kCabecalho - 20) / 2, 20, 20);
-    // O estado ("12 páginas") e o "esc" ficam pintados à direita.
-    campo_->SetBounds(cartao.x() + 54, y + 10,
-                      cartao.width() - 54 - 150, kCabecalho - 20);
+    // Sem espaço para o estado da busca, mantenha o texto e o Esc.
+    const bool compacta = cartao.width() < kCabecalhoCompacto;
+    const bool visitante = browser()->GetProfile()->IsGuestSession();
+    const char16_t* dica =
+        visitante ? (compacta ? u"Janela de visitante"
+                              : u"A Memória não funciona na janela de "
+                                u"visitante")
+        : anonima_
+            ? (compacta ? u"Janela anônima"
+                        : u"A Memória não funciona na janela anônima")
+            : (compacta ? u"Buscar na Memória"
+                        : u"O que você lembra de ter lido?");
+    if (campo()->GetPlaceholderText() != dica) {
+      campo()->SetPlaceholderText(dica);
+    }
+    campo()->SetBounds(
+        cartao.x() + painel::kInicioDoCampo, y + 10,
+        cartao.width() - painel::kInicioDoCampo - (compacta ? 64 : 150),
+        kCabecalho - 20);
     y += kCabecalho;
 
     if (anonima_) {
@@ -1233,6 +1034,7 @@ class Painel : public views::View,
       for (Ficha* ficha : periodos_) {
         ficha->SetVisible(false);
       }
+      AjustarAviso(cartao.bottom() - y - 1);
       rolagem_->ClipHeightTo(0, cartao.bottom() - y - 1);
       rolagem_->SetBounds(cartao.x(), y + 1, cartao.width(),
                           cartao.bottom() - y - 1);
@@ -1245,13 +1047,22 @@ class Painel : public views::View,
       ficha->SetBounds(x, meio, largura, 26);
       x += largura + 6;
     }
-    if (so_este_) {
-      x += 10;
-      const int largura = so_este_->GetPreferredSize().width();
-      so_este_->SetBounds(x, meio, largura, 26);
-    }
     const gfx::Size configurar = configurar_->GetPreferredSize();
-    configurar_->SetBounds(cartao.right() - 12 - configurar.width(),
+    const int inicio_configurar = cartao.right() - 12 - configurar.width();
+    // Se não couberem ao lado dos períodos, o filtro do espaço e as
+    // configurações passam juntos para uma segunda linha.
+    const int espaco = so_este_ ? so_este_->GetPreferredSize().width() : 0;
+    if (x + (so_este_ ? 16 + espaco : 0) > inicio_configurar) {
+      y += 34;
+      x = cartao.x() + 18;
+    } else {
+      x += 10;
+    }
+    if (so_este_) {
+      const int largura = std::min(espaco, inicio_configurar - x - 6);
+      so_este_->SetBounds(x, y + (kFiltros - 26) / 2, largura, 26);
+    }
+    configurar_->SetBounds(inicio_configurar,
                            y + (kFiltros - configurar.height()) / 2,
                            configurar.width(), configurar.height());
     y += kFiltros;
@@ -1263,6 +1074,7 @@ class Painel : public views::View,
     const int largura_lista =
         cartao.width() - (com_detalhe ? kLarguraDoDetalhe : 0);
     // Sem o limite de altura a ScrollView não dimensiona a lista.
+    AjustarAviso(corpo - 1);
     rolagem_->ClipHeightTo(0, corpo - 1);
     rolagem_->SetBounds(cartao.x(), y + 1, largura_lista, corpo - 1);
     detalhe_->SetVisible(com_detalhe);
@@ -1272,82 +1084,38 @@ class Painel : public views::View,
                        kRodape);
   }
 
-  void OnPaint(gfx::Canvas* canvas) override {
-    // A página atrás, escurecida (e desfocada pela camada).
-    canvas->DrawColor(SkColorSetARGB(0x66, 0x00, 0x00, 0x00));
+  // --- painel::PainelCentral ----------------------------------------------------
 
-    const gfx::RectF cartao(Cartao());
-    cc::PaintFlags sombra;
-    sombra.setAntiAlias(true);
-    sombra.setColor(SK_ColorTRANSPARENT);
-    sombra.setLooper(gfx::CreateShadowDrawLooper(
-        {gfx::ShadowValue(gfx::Vector2d(0, 16), 56,
-                          SkColorSetA(SK_ColorBLACK, 0x70)),
-         gfx::ShadowValue(gfx::Vector2d(0, 2), 10,
-                          SkColorSetA(SK_ColorBLACK, 0x40))}));
-    canvas->DrawRoundRect(cartao, kRaio, sombra);
-    cc::PaintFlags fundo;
-    fundo.setAntiAlias(true);
-    fundo.setColor(Cor(this, ui::kColorSysSurface));
-    canvas->DrawRoundRect(cartao, kRaio, fundo);
-    cc::PaintFlags borda;
-    borda.setAntiAlias(true);
-    borda.setStyle(cc::PaintFlags::kStroke_Style);
-    borda.setStrokeWidth(1);
-    borda.setColor(Cor(this, ui::kColorSysDivider));
-    gfx::RectF contorno = cartao;
-    contorno.Inset(0.5f);
-    canvas->DrawRoundRect(contorno, kRaio, borda);
+  void AoFocar(bool primeira_vez) override {
+    if (primeira_vez && !anonima_) {
+      Resumir(perfil_, base::BindOnce(&Painel::Resumiu,
+                                      weak_factory_.GetWeakPtr()));
+    }
+    Buscar();
+  }
 
-    // A lupa e, à direita do campo, o estado e o "esc".
-    const gfx::Rect cabecalho(cartao.x(), cartao.y(), cartao.width(),
-                              kCabecalho);
-    canvas->DrawImageInt(
-        gfx::CreateVectorIcon(icones_menu::kTextSearchIcon, 20,
-                              Cor(this, ui::kColorSysOnSurfaceSecondary)),
-        lupa_->x(), lupa_->y());
-    const int x_esc = cabecalho.right() - 18 - 30;
-    DesenharTecla(canvas, this, u"esc", x_esc, cabecalho.CenterPoint().y());
-    if (!estado_.empty()) {
+  void PintarCartao(gfx::Canvas* canvas,
+                    const gfx::Rect& cartao,
+                    int x_esc) override {
+    // O estado da busca, antes do "esc".
+    if (!estado_.empty() && cartao.width() >= kCabecalhoCompacto) {
       const gfx::FontList fonte = Fonte(12);
       const int largura = gfx::GetStringWidth(estado_, fonte);
       canvas->DrawStringRectWithFlags(
           estado_, fonte, Cor(this, ui::kColorSysOnSurfaceSubtle),
-          gfx::Rect(x_esc - 12 - largura, cabecalho.y(), largura,
-                    cabecalho.height()),
-          0);
+          gfx::Rect(x_esc - 12 - largura, cartao.y(), largura, kCabecalho), 0);
     }
-    // Fios entre o cabeçalho, os filtros e a lista.
-    cc::PaintFlags fio;
-    fio.setColor(Cor(this, ui::kColorSysDivider));
-    canvas->DrawRect(gfx::RectF(cartao.x(), cabecalho.bottom(), cartao.width(),
-                                1),
-                     fio);
+    // Entre os filtros e a lista.
     if (!anonima_) {
-      canvas->DrawRect(gfx::RectF(cartao.x(), cabecalho.bottom() + kFiltros,
-                                  cartao.width(), 1),
-                       fio);
+      PintarFio(canvas, cartao, rolagem_->y() - 1);
     }
-  }
-
-  bool OnMousePressed(const ui::MouseEvent& evento) override {
-    // Clicar fora do cartão fecha (como a prévia de link).
-    if (!Cartao().Contains(evento.location())) {
-      Fechar();
-      return true;
-    }
-    return false;
-  }
-
-  void OnThemeChanged() override {
-    views::View::OnThemeChanged();
-    SchedulePaint();
   }
 
   // --- views::TextfieldController ---------------------------------------------
 
   void ContentsChanged(views::Textfield* campo,
                        const std::u16string& texto) override {
+    enter_pendente_.reset();
     espera_.Start(FROM_HERE, kEsperaDaBusca,
                   base::BindOnce(&Painel::Buscar, base::Unretained(this)));
   }
@@ -1376,13 +1144,22 @@ class Painel : public views::View,
         Mover(-5);
         return true;
       case ui::VKEY_RETURN:
-        if (selecionada_) {
-          Abrir(*selecionada_,
-                ctrl ? WindowOpenDisposition::kNewBackgroundTab
-                : shift ? WindowOpenDisposition::kCurrentTab
-                        : WindowOpenDisposition::kNewForegroundTab);
+      {
+        const auto onde = ctrl    ? WindowOpenDisposition::kNewBackgroundTab
+                          : shift ? WindowOpenDisposition::kCurrentTab
+                                  : WindowOpenDisposition::kNewForegroundTab;
+        // Logo depois de digitar, a lista na tela ainda é a do texto de
+        // antes: abre quando chegar a certa.
+        if (espera_.IsRunning() || chegou_ != pedido_) {
+          enter_pendente_ = onde;
+          if (espera_.IsRunning()) {
+            Buscar();
+          }
+        } else if (selecionada_) {
+          Abrir(*selecionada_, onde);
         }
         return true;
+      }
       case ui::VKEY_DELETE:
         if (shift && selecionada_) {
           EsquecerEscolhida(tecla);
@@ -1475,7 +1252,7 @@ class Painel : public views::View,
         Abrir(indice, WindowOpenDisposition::kNewBackgroundTab);
         break;
       case kCopiarEndereco:
-        links::Copiar(browser_, base::UTF8ToUTF16(resultados_[indice].url));
+        links::Copiar(browser(), base::UTF8ToUTF16(resultados_[indice].url));
         break;
       case kEsquecerPagina:
         Esquecer(indice);
@@ -1490,58 +1267,7 @@ class Painel : public views::View,
     }
   }
 
-  // --- TabStripModelObserver: trocou de aba (ou de espaço), fecha -------------
-
-  void OnTabStripModelChanged(
-      TabStripModel* modelo,
-      const TabStripModelChange& mudanca,
-      const TabStripSelectionChange& selecao) override {
-    if (selecao.active_tab_changed() && !segurar_) {
-      Fechar();
-    }
-  }
-
-  // --- views::WidgetObserver: a janela está fechando --------------------------
-
-  void OnWidgetDestroying(views::Widget* widget) override {
-    janela_fechando_ = true;
-    janela_widget_.Reset();
-    browser_->GetTabStripModel()->RemoveObserver(this);
-    Paineis().erase(browser_);
-  }
-
  private:
-  void Aparecer() {
-    // Cresce um pouco a partir do centro do cartão, aparecendo.
-    const gfx::Point centro = Cartao().CenterPoint();
-    gfx::Transform inicio;
-    inicio.Translate(centro.x(), centro.y());
-    inicio.Scale(0.97, 0.97);
-    inicio.Translate(-centro.x(), -centro.y());
-    layer()->SetTransform(inicio);
-    layer()->SetOpacity(0.0f);
-    views::AnimationBuilder()
-        .Once()
-        .SetDuration(
-            gfx::Animation::RichAnimationDuration(base::Milliseconds(170)))
-        .SetOpacity(layer(), 1.0f, gfx::Tween::EASE_OUT)
-        .SetTransform(layer(), gfx::Transform(), gfx::Tween::FAST_OUT_SLOW_IN);
-  }
-
-  void Tirar() {
-    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(
-                       [](base::WeakPtr<Painel> painel) {
-                         if (!painel || !painel->parent()) {
-                           return;
-                         }
-                         views::View* pai = painel->parent();
-                         pai->RemoveChildViewT(painel.get());
-                         pai->InvalidateLayout();
-                       },
-                       weak_factory_.GetWeakPtr()));
-  }
-
   // Tira da lista os resultados que `sai` aponta (esquecidos), mantendo a
   // escolha perto de onde estava.
   template <typename Sai>
@@ -1578,20 +1304,20 @@ class Painel : public views::View,
   }
 
   void AbrirConfiguracoes() {
-    BrowserWindowInterface* browser = browser_;
+    BrowserWindowInterface* janela = browser();
     Fechar();
-    configuracoes::Mostrar(browser, configuracoes::Aba::kMemoria);
+    configuracoes::Mostrar(janela, configuracoes::Aba::kMemoria);
   }
 
   void Buscar() {
     espera_.Stop();
-    if (anonima_ || fechando_) {
+    if (anonima_ || fechando()) {
       Montar();
       return;
     }
     Filtro filtro;
     filtro.consulta = std::u16string(
-        base::TrimWhitespace(campo_->GetText(), base::TRIM_ALL));
+        base::TrimWhitespace(campo()->GetText(), base::TRIM_ALL));
     // Só o que não dá pra buscar ("a", pontuação): fica a linha do tempo.
     curta_ = !filtro.consulta.empty() &&
              texto::Montar(filtro.consulta).fts.empty();
@@ -1627,12 +1353,15 @@ class Painel : public views::View,
   }
 
   void Chegou(int pedido, std::vector<Resultado> resultados) {
-    if (pedido != pedido_ || fechando_) {
+    if (pedido != pedido_ || fechando()) {
       return;
     }
-    // A escolha fica no mesmo resultado, se ele continua na lista.
+    chegou_ = pedido;
+    // A escolha fica no mesmo resultado, se ele continua na lista e o texto é
+    // o mesmo (só o filtro mudou). Com outro texto, o primeiro.
     std::optional<int64_t> antes;
-    if (selecionada_ && *selecionada_ < resultados_.size()) {
+    if (std::exchange(consulta_da_lista_, consulta_feita_) == consulta_feita_ &&
+        selecionada_ && *selecionada_ < resultados_.size()) {
       antes = resultados_[*selecionada_].id;
     }
     resultados_ = std::move(resultados);
@@ -1676,6 +1405,10 @@ class Painel : public views::View,
     if (selecionada_) {
       Selecionar(*selecionada_, /*rolar=*/true);
     }
+    if (const auto onde = std::exchange(enter_pendente_, std::nullopt);
+        onde && selecionada_) {
+      Abrir(*selecionada_, *onde);
+    }
   }
 
   // Refaz a lista (e o estado no cabeçalho) com os resultados.
@@ -1694,7 +1427,7 @@ class Painel : public views::View,
       if (total_ == 0 && linha_do_tempo && periodo_ == Periodo::kTudo &&
           !so_este_espaco_) {
         lista_->AddChildView(std::make_unique<Vazio>(
-            icones_menu::kTextSearchIcon, u"A Memória começa agora",
+            icones_menu::kBookTextIcon, u"A Memória começa agora",
             u"O Norte guarda o texto das páginas que você lê (só neste "
             u"computador). Depois, é só buscar aqui, ou na barra de "
             u"endereço, uma frase ou um termo que você lembra."));
@@ -1768,7 +1501,10 @@ class Painel : public views::View,
     }
     if (indice < linhas_.size()) {
       linhas_[indice]->SchedulePaint();
-      if (rolar) {
+      if (rolar && indice == 0) {
+        // Com o título da seção, que fica acima da linha.
+        rolagem_->ScrollToOffset(gfx::PointF());
+      } else if (rolar) {
         linhas_[indice]->ScrollViewToVisible();
       }
     }
@@ -1792,12 +1528,11 @@ class Painel : public views::View,
       return;
     }
     const Resultado resultado = resultados_[indice];
-    BrowserWindowInterface* browser = browser_;
+    BrowserWindowInterface* janela = browser();
     if (onde == WindowOpenDisposition::kNewBackgroundTab) {
       // O painel fica: dá pra abrir vários. A aba nova não troca a ativa.
-      segurar_ = true;
-      AbrirResultado(browser, resultado, onde);
-      segurar_ = false;
+      base::AutoReset<bool> segurar(&segurar_, true);
+      AbrirResultado(janela, resultado, onde);
       abertas_.insert(resultado.url);
       if (indice < linhas_.size()) {
         linhas_[indice]->SchedulePaint();
@@ -1805,7 +1540,7 @@ class Painel : public views::View,
       return;
     }
     Fechar();
-    AbrirResultado(browser, resultado, onde);
+    AbrirResultado(janela, resultado, onde);
   }
 
   void AbrirEscolhida(WindowOpenDisposition onde, const ui::Event& evento) {
@@ -1820,10 +1555,11 @@ class Painel : public views::View,
     }
     memoria::Esquecer(perfil_, resultados_[indice].id);
     const int64_t id = resultados_[indice].id;
-    TirarDaLista([id](const Resultado& r) { return r.id == id; });
+    // Antes de refazer a lista: vazia, ela diz se ainda há algo guardado.
     if (total_ > 0) {
       --total_;
     }
+    TirarDaLista([id](const Resultado& r) { return r.id == id; });
   }
 
   void EsquecerEscolhida(const ui::Event& evento) {
@@ -1867,33 +1603,30 @@ class Painel : public views::View,
     }
   }
 
-  const raw_ptr<BrowserWindowInterface> browser_;
   const raw_ptr<Profile> perfil_;
   const bool anonima_;
   // O espaço da janela quando o painel abriu (o "Só em ...").
   const std::string espaco_;
 
-  raw_ptr<views::View> lupa_ = nullptr;
-  raw_ptr<views::Textfield> campo_ = nullptr;
   std::vector<raw_ptr<Ficha>> periodos_;
   raw_ptr<Ficha> so_este_ = nullptr;
   raw_ptr<views::MdTextButton> configurar_ = nullptr;
   raw_ptr<views::ScrollView> rolagem_ = nullptr;
   raw_ptr<views::View> lista_ = nullptr;
   raw_ptr<Detalhe> detalhe_ = nullptr;
-  raw_ptr<Rodape> rodape_ = nullptr;
+  raw_ptr<painel::Rodape> rodape_ = nullptr;
   std::vector<raw_ptr<Linha>> linhas_;
 
   Periodo periodo_ = Periodo::kTudo;
   bool so_este_espaco_ = false;
-  bool primeira_vez_ = true;
-  bool fechando_ = false;
-  bool janela_fechando_ = false;
-  // Abrindo numa aba de fundo: a troca do modelo não fecha o painel.
-  bool segurar_ = false;
   // O texto tinha só o que não dá pra buscar: mostrando a linha do tempo.
   bool curta_ = false;
   int pedido_ = 0;
+  // O pedido da lista que está na tela, e o texto dela.
+  int chegou_ = 0;
+  std::u16string consulta_da_lista_;
+  // O Enter que espera a lista do texto novo.
+  std::optional<WindowOpenDisposition> enter_pendente_;
   std::shared_ptr<std::atomic<int>> buscas_ =
       std::make_shared<std::atomic<int>>(0);
   int64_t total_ = -1;
@@ -1916,8 +1649,6 @@ class Painel : public views::View,
   std::unique_ptr<views::MenuRunner> menu_runner_;
   std::optional<int64_t> menu_pagina_;
 
-  base::ScopedObservation<views::Widget, views::WidgetObserver> janela_widget_{
-      this};
   base::WeakPtrFactory<Painel> weak_factory_{this};
 };
 
@@ -1948,23 +1679,14 @@ void IrAoTrecho(content::WebContents* aba, const std::u16string& frase) {
 
 void AbrirPainel(BrowserWindowInterface* browser,
                  const std::u16string& consulta) {
-  if (auto it = Paineis().find(browser); it != Paineis().end()) {
-    if (!it->second->fechando()) {
-      it->second->Focar(consulta);
-      return;
-    }
-    // Ainda sumindo: um novo toma o lugar (o velho sai sozinho).
-    Paineis().erase(it);
+  using painel::PainelCentral;
+  if (PainelCentral* aberto =
+          PainelCentral::Aberto(browser, visual::kIdMemoria)) {
+    aberto->Focar(consulta);
+  } else if (PainelCentral::Area(browser)) {
+    PainelCentral::Mostrar(browser, std::make_unique<Painel>(browser),
+                           consulta);
   }
-  BrowserView* janela = BrowserView::GetBrowserViewForBrowser(browser);
-  if (!janela || !janela->GetWidget() || !janela->contents_container()) {
-    return;
-  }
-  views::View* area = janela->contents_container();
-  Painel* painel =
-      area->AddChildView(std::make_unique<Painel>(browser, janela));
-  area->InvalidateLayout();
-  painel->Focar(consulta);
 }
 
 void AbrirResultado(BrowserWindowInterface* browser,
@@ -1999,7 +1721,21 @@ void AbrirResultado(BrowserWindowInterface* browser,
         achada->GetWindow()->Activate();
       }
       TabStripModel* modelo = achada->GetTabStripModel();
+      content::WebContents* aba = modelo->GetWebContentsAt(indice);
+      // Ainda sem carregar nesta sessão: não há página onde procurar. Carrega
+      // já com o trecho, no lugar da entrada dela.
+      const bool sem_pagina =
+          aba->GetController().NeedsReload() && !aba->WasDiscarded();
       modelo->ActivateTabAt(indice);
+      if (sem_pagina) {
+        content::NavigationController::LoadURLParams carregar(
+            EnderecoNoTrecho(resultado));
+        carregar.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
+        carregar.should_replace_current_entry = true;
+        aba->GetController().LoadURLWithParams(carregar);
+        aba->Focus();
+        return;
+      }
       IrAoTrecho(modelo->GetWebContentsAt(indice), resultado.trecho.frase);
       return;
     }
@@ -2021,9 +1757,17 @@ void AbrirResultado(BrowserWindowInterface* browser,
   if (!container.empty() && !containers::Get(perfil, container)) {
     container.clear();
   }
-  containers::AbrirEmContainer(
-      modelo, url, container, modelo->active_index(),
-      /*ativar=*/onde != WindowOpenDisposition::kNewBackgroundTab);
+  const bool ativar = onde != WindowOpenDisposition::kNewBackgroundTab;
+  // É um link do painel. AUTO_TOPLEVEL apagaria o vínculo com a aba de
+  // origem quando a navegação terminasse, e fechar voltaria à aba vizinha.
+  const int nova = containers::AbrirEmContainer(
+      modelo, url, container, modelo->active_index(), ativar,
+      ui::PAGE_TRANSITION_LINK);
+  // A aba é inserida antes de navegar. Com Ctrl+Enter, continue digitando
+  // no painel em vez de transferir o foco para a aba em segundo plano.
+  if (ativar && modelo->active_index() == nova) {
+    modelo->GetWebContentsAt(nova)->Focus();
+  }
 }
 
 }  // namespace navegador::memoria

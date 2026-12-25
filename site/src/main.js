@@ -129,6 +129,8 @@ aoRolar()
   const nome = $('.j-espaco', janela)
   const bolinhas = $('.j-bolinhas', janela)
   const endereco = $('.j-endereco', janela)
+  const caminho = (titulo) => titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   const botaoEsconder = $('#esconder')
   const dica = $('#dica')
   let atual = 0
@@ -160,7 +162,7 @@ aoRolar()
     endereco.innerHTML = ''
     const b = el('b')
     b.textContent = dominio
-    endereco.append(b, ` / ${titulo}`)
+    endereco.append(b, `/${caminho(titulo)}`)
     $$('.j-aba', abas).forEach((li, i) => li.classList.toggle('ativa', i === ativas[atual]))
   }
 

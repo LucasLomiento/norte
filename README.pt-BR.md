@@ -11,15 +11,34 @@ O Norte é um navegador em cima do Chromium, com as abas numa lateral, **espaço
 ## Recursos
 
 - **Lateral com as abas.** Some com `Ctrl+S` e volta por cima da página quando o ponteiro encosta na borda esquerda.
-- **Espaços.** Cada espaço tem as próprias abas, sites fixados, pastas e favoritos, e uma cor. Para trocar: o nome no alto da lateral, os botões laterais do mouse em cima dela ou `Ctrl+Alt+←/→`.
+- **Espaços.** Cada espaço tem as próprias abas, sites fixados, pastas, favoritos e uma cor. Use `Alt + Mouse 4` para o anterior e `Alt + Mouse 5` para o próximo. Na lateral, basta usar os botões do mouse sem Alt. Também dá para clicar no nome do espaço ou usar `Ctrl+Alt+←/→`.
+- **Paleta.** `Ctrl+Shift+A` busca abas de todos os espaços, sites fixados, histórico, comandos e contas num campo só.
+- **`Ctrl+Tab` com miniaturas**, da aba usada há menos tempo para a mais antiga.
 - **Containers.** Cookies e logins separados dentro do mesmo perfil, como os do Firefox. Cada espaço pode abrir as abas num container.
 - **Vários perfis**, cada um na própria janela.
 - **Bloqueador de anúncios e rastreadores.** Usa a EasyList, a EasyPrivacy, a EasyList Portuguese e os consertos do uBlock Origin. Barra as requisições, esconde os espaços dos anúncios e conserta os sites que dependem dos scripts barrados. Dá para liberar um site pelo ícone dele na barra de endereço.
-- **Nova aba personalizável**, com hora, data e atalhos: os mais visitados, uma lista sua ou nada.
+- **Apagar elementos de um site.** Clique com o botão direito, escolha "Apagar elementos deste site" e clique no que incomoda. Continua apagado nas próximas visitas, e dá para trazer de volta.
+- **Nova aba personalizável**, com hora, data, atalhos e as abas fechadas há pouco. A luz tem a cor do espaço e muda com a hora do dia.
 - **Barra na cor do site**, que pega a cor do topo da página aberta.
 - **Importar do Zen**: containers, espaços, sites fixados, cookies de cada container, senhas, favoritos e histórico.
 - **Atualiza sozinho**: avisa no pé da lateral quando sai versão nova.
 - **Sem IA, sem conta Google e sem estatísticas de uso.**
+
+## Desempenho
+
+Medido em 25 de dezembro de 2026 na mesma máquina, com perfis novos e sem extensões. Cada navegador roda como vem: o Norte com o bloqueador ligado, o Zen sem bloqueador de anúncios.
+
+| | Norte 83 | Zen 1.28 | Chromium 159 (Omarchy) |
+|---|---|---|---|
+| Abrir a janela | 0,23 s | 0,61 s | não medido |
+| Memória com 6 sites abertos | 1,18 GB | 1,76 GB | não medido |
+| Speedometer 3.1 (maior é melhor) | 36,5 | 43,2 | 55,9 |
+
+No Speedometer o Norte ainda perde: os outros dois são compilados com otimizações (PGO e LTO) que ele não usa.
+
+Ao reabrir a sessão, só carregam as abas do espaço à vista. Com 20 abas em três espaços, a versão 83 usa 711 MB e 18 processos; antes eram 1.148 MB e 30 processos.
+
+Os testes rodam numa tela virtual, com renderização por software. Numa máquina com placa de vídeo os números mudam.
 
 ## Instalar
 

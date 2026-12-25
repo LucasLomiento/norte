@@ -3,6 +3,7 @@
 # correções de segurança que só chegam a quem usa o Norte quando sai uma versão
 # nova dele. A issue "Chromium novo" do repositório avisa quando isso acontece.
 #
+#   python3 -I tools/conferir_chromium.py <versão> --diff   ensaio com uma tag local
 #   tools/atualizar-chromium.sh <versão>     prepara a árvore e reaplica os patches
 #   (resolver os conflitos que ele listar)
 #   tools/atualizar-chromium.sh --continuar  regenera os patches e mostra o que conferir
@@ -87,6 +88,22 @@ cd ..
 sed -i "s#refs/tags/$ANTIGA#refs/tags/$NOVA#" .gclient
 "${PRIO[@]}" gclient sync --no-history --shallow --nohooks -j 8 --force
 "${PRIO[@]}" gclient runhooks
+
+# Perfil de uso das funções prontas do V8: o v8_enable_builtins_optimization (nos
+# args) as ordena e otimiza com ele. É um arquivo por versão exata do V8, que o
+# próprio time do V8 publica; o hook que baixa isso só roda com o PGO do Google
+# ligado no .gclient. O de outra versão não serve (o --check-v8-revision confere, e
+# a compilação para logo no começo, no mksnapshot).
+if ! "${PRIO[@]}" python3 "$SRC/v8/tools/builtins-pgo/download_profiles.py" download \
+     --depot-tools "$HOME/.local/share/navegador/depot_tools" --check-v8-revision; then
+  cat >&2 <<FIM
+AVISO: não baixou o perfil do V8 da $NOVA. Tente de novo antes de compilar:
+  python3 $SRC/v8/tools/builtins-pgo/download_profiles.py download \\
+    --depot-tools ~/.local/share/navegador/depot_tools --check-v8-revision
+Se essa versão não tem perfil publicado, tire o v8_enable_builtins_optimization de
+tools/args-release.gn e tools/args-win.gn (se estiver lá) até a próxima.
+FIM
+fi
 echo "$NOVA" > "$RAIZ/CHROMIUM_VERSION"
 
 python3 -I "$RAIZ/tools/reaplicar.py" "$RAIZ" "$SRC"

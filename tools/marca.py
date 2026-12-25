@@ -83,6 +83,17 @@ ESPECIFICAS = {
 }
 
 
+# Mensagens que passam a ter o texto (em inglês) de outra que já existe: o id
+# vira o dela, e as traduções vêm junto. Pro título da página de downloads:
+# "Histórico de downloads" não cabia na aba, e trocar a tradução mudaria também
+# a caixa de "Limpar dados", que tem o mesmo texto e lá apaga só a lista.
+IGUAIS_A = {
+    "chrome/app/generated_resources.grd": {
+        "IDS_DOWNLOAD_HISTORY_TITLE": "Downloads",
+    },
+}
+
+
 def partes(grd):
     """O .grd e as partes (.grdp) que ele inclui."""
     texto = open(grd, encoding="utf-8").read()
@@ -169,6 +180,8 @@ GUIA = re.compile(r"(?<![\w-])([Gg])uia(s?)(?![\w-])")
 TROCAS_PT = {
     "Histórico de downloads recentes": "Downloads recentes",
     "Você e o Google": "Você",
+    # O campo que busca NO histórico ("Search history" é verbo).
+    "Histórico de pesquisa": "Pesquisar no histórico",
     "Anúncios invasivos": "Bloqueador de anúncios",
     # O menu do botão direito na lateral e no logo: no Norte ela se chama
     # "lateral" (Configurações → Lateral, o atalho "Mostrar ou ocultar a
@@ -220,11 +233,13 @@ def palavras_pt(src):
 
         def na_traducao(m):
             nonlocal total
-            texto = TROCAS_PT.get(m.group(2), m.group(2))
             # Só o texto, fora das marcas (<ph name="..."/>).
-            pedacos = re.split(r"(<[^>]+>)", texto)
+            pedacos = re.split(r"(<[^>]+>)", m.group(2))
             novo = "".join(p if p.startswith("<") else aba_no_texto(p)
                            for p in pedacos)
+            # As chaves do menu já usam "abas". "Mostrar guias" deve virar
+            # "Mostrar a lateral" na primeira aplicação, inclusive com atalho.
+            novo = TROCAS_PT.get(novo, novo)
             if novo != m.group(2):
                 total += 1
             return m.group(1) + novo + m.group(3)
@@ -244,6 +259,7 @@ def main():
     for grd_rel, xtb_glob in INTEIROS:
         trocar_inteiro(args.src, grd_rel, xtb_glob)
     especificas(args.src)
+    igualar(args.src)
     palavras_pt(args.src)
 
 
@@ -304,6 +320,26 @@ def especificas(src):
                               antigo)
         if n:
             print(f"marca: {grd_rel}: {n} mensagens, {t} traduções")
+
+
+def igualar(src):
+    for grd_rel, textos in IGUAIS_A.items():
+        grd = os.path.join(src, grd_rel)
+        original = open(grd, encoding="utf-8").read()
+
+        def na_mensagem(m):
+            nome = re.search(r'name="([^"]+)"', m.group(1))
+            texto = textos.get(nome.group(1)) if nome else None
+            if texto is None:
+                return m.group(0)
+            return m.group(1) + texto + m.group(3)
+
+        novo = re.sub(r"(<message\b[^>]*>\s*)(.*?)(\s*</message>)",
+                      na_mensagem, original, flags=re.S)
+        if novo != original:
+            open(grd, "w", encoding="utf-8").write(novo)
+            print(f"marca: {grd_rel}: {len(textos)} mensagem com o texto de "
+                  "outra")
 
 
 if __name__ == "__main__":

@@ -20,13 +20,14 @@
 #include "content/public/browser/web_contents_observer.h"
 #include "navegador/browser/containers/espacos_dados.h"
 #include "navegador/browser/ui/barra.h"
+#include "navegador/browser/ui/movimento.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
 #include "ui/compositor/layer_animator.h"
-#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
 #include "ui/views/animation/animation_builder.h"
 #include "ui/views/view.h"
@@ -61,7 +62,7 @@ class Linha : public views::View {
     layer()->SetOpacity(1.0f);
     // Pulsa no compositor (sem pintar a interface a cada quadro); com "menos
     // movimento" no sistema, fica parada.
-    if (gfx::Animation::ShouldRenderRichAnimation()) {
+    if (movimento::Permitido()) {
       views::AnimationBuilder()
           .Repeatedly()
           .SetDuration(base::Milliseconds(700))

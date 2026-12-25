@@ -103,6 +103,8 @@ std::string Favoritar(Profile* profile,
                       const GURL& url,
                       std::string_view titulo);
 bool EFavorito(Profile* profile, std::string_view id);
+// Primeiro favorito de um espaço. Preserva o id e a aba ligada ao site.
+bool MoverParaQuadroVazio(Profile* profile, std::string_view id);
 
 // "Adicionar aos favoritos" / "Tirar dos favoritos" do menu da aba
 // (TabStripModel, CommandTogglePinned). Quem faz é a área dos fixados da
@@ -120,12 +122,17 @@ std::optional<Site> SitePorId(Profile* profile,
                               std::string* espaco = nullptr,
                               std::string* pasta = nullptr);
 
-// Fixa no espaço, solto (`pasta` vazia) ou no fim da pasta. Devolve o id.
+// O menu acrescenta no fim. Ao soltar no título, a prévia abre a primeira
+// posição da pasta, logo abaixo dele.
+enum class PosicaoNaPasta { kInicio, kFim };
+
+// Fixa no espaço, solto (`pasta` vazia) ou dentro da pasta. Devolve o id.
 std::string Fixar(Profile* profile,
                   std::string_view espaco,
                   const GURL& url,
                   std::string_view titulo,
-                  std::string_view pasta);
+                  std::string_view pasta,
+                  PosicaoNaPasta posicao = PosicaoNaPasta::kFim);
 // Fixa no espaço do lado (`depois` ou antes) de `vizinho`, na lista dele
 // (solto, dentro de uma pasta). Devolve o id.
 std::string FixarPerto(Profile* profile,
@@ -158,10 +165,11 @@ bool Posicionar(Profile* profile,
                 std::string_view vizinho,
                 bool depois);
 // Leva o site ou a pasta pra dentro de uma pasta (ou pra fora, com `pasta`
-// vazia), no fim. Com as mesmas regras do Posicionar.
+// vazia). Com as mesmas regras do Posicionar.
 bool MoverParaPasta(Profile* profile,
                     std::string_view id,
-                    std::string_view pasta);
+                    std::string_view pasta,
+                    PosicaoNaPasta posicao = PosicaoNaPasta::kFim);
 // O espaço foi apagado: os fixados vão junto.
 void RemoverEspaco(Profile* profile, std::string_view espaco);
 

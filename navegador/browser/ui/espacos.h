@@ -9,7 +9,7 @@
 // atual, uma bolinha por espaço e o "+". Troca de espaço: atalhos
 // (configuráveis), bolinhas, rodinha na faixa, rolagem horizontal ou
 // Ctrl+rodinha em cima da lateral, e os botões laterais do mouse (voltar e
-// avançar) com o ponteiro na lateral.
+// avançar) na lateral ou com Alt em toda a janela.
 //
 // Compilado dentro de //chrome/browser/ui:ui (precisa do
 // BrowserWindowInterface, dos comandos e dos grupos; a lateral, que chama
@@ -22,11 +22,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "third_party/skia/include/core/SkColor.h"
 
 class BrowserWindowInterface;
 class Profile;
+
+namespace content {
+class WebContents;
+}  // namespace content
 
 namespace views {
 class View;
@@ -52,6 +57,10 @@ std::unique_ptr<views::View> CriarTitulo(BrowserWindowInterface* browser);
 // (gancho no BrowserWidget::GetColorProviderKey). Nada = sem espaço focado.
 std::optional<SkColor> CorDaJanela(BrowserWindowInterface* browser);
 
+// Os grupos de abas da janela (TabGroupId::ToString()), pro DaJanela de
+// espacos_dados.h: o espaço temporário (o do Claude) só aparece na janela que
+// tem o grupo dele.
+std::vector<std::string> GruposDaJanela(BrowserWindowInterface* browser);
 // Leva a janela pro espaço (cria a primeira aba dele se ainda não tiver).
 void IrPara(BrowserWindowInterface* browser, const std::string& espaco);
 
@@ -63,8 +72,11 @@ void NovoEspaco(BrowserWindowInterface* browser);
 
 // Fecha as abas do espaço que a janela mostra, como o "Limpar" do Arc e do
 // Zen. Ficam as ligadas a sites fixados; sem abas, o espaço fica com uma
-// nova. Ctrl+Shift+T traz de volta.
+// nova. Um aviso com "Desfazer" (desfazer.h) traz todas de volta.
 void FecharAbasDoEspaco(BrowserWindowInterface* browser);
+
+// "Nova guia" em que ninguém navegou.
+bool NovaGuiaSemUso(content::WebContents* aba);
 
 // Roda uma ação na janela: as dos atalhos (Atalhos() em espacos_dados.h,
 // ex. "modo_foco") e as dos comandos da barra (comandos.h). Falso se a
@@ -77,7 +89,9 @@ void MoverAbaPara(BrowserWindowInterface* browser,
                   const std::string& espaco);
 
 // Apaga o espaço: fecha as abas dele em todas as janelas do perfil (as que
-// estavam nele vão pro espaço seguinte) e tira da lista.
+// estavam nele vão pro espaço seguinte) e tira da lista. Com uma página que
+// confere algo antes de sair, ele só sai da lista quando ela fechar; se a
+// pessoa ficar nela, o espaço continua como estava.
 void Excluir(Profile* profile, const std::string& espaco);
 
 }  // namespace navegador::espacos

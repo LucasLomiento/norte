@@ -1,5 +1,5 @@
 diff --git i/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc w/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
-index a7506130a0..86b7e71e6c 100644
+index a03bde5864..645b2c312f 100644
 --- i/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
 @@ -100,6 +100,17 @@ void WaylandBufferManagerHost::OnCommitOverlayError(
@@ -21,7 +21,7 @@ index a7506130a0..86b7e71e6c 100644
  WaylandBufferManagerHost::GetSupportedSharedImageFormats() const {
    return connection_->buffer_factory()->GetSupportedSharedImageFormats();
 diff --git i/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h w/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h
-index ac4a5a0360..51f8317606 100644
+index b013153cfd..df4d09ca04 100644
 --- i/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h
 +++ w/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h
 @@ -64,6 +64,10 @@ class WaylandBufferManagerHost : public ozone::mojom::WaylandBufferManagerHost {
@@ -36,7 +36,7 @@ index ac4a5a0360..51f8317606 100644
    // wl_drm.
    wl::SharedImageFormatsWithModifiersMap GetSupportedSharedImageFormats() const;
 diff --git i/ui/ozone/platform/wayland/host/wayland_connection.cc w/ui/ozone/platform/wayland/host/wayland_connection.cc
-index 7e3c92a47b..b5b961f0bf 100644
+index c9efd828a4..de947e4ced 100644
 --- i/ui/ozone/platform/wayland/host/wayland_connection.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_connection.cc
 @@ -10,6 +10,7 @@
@@ -47,7 +47,7 @@ index 7e3c92a47b..b5b961f0bf 100644
  
  #include "base/command_line.h"
  #include "base/compiler_specific.h"
-@@ -671,8 +672,11 @@ void WaylandConnection::HandleGlobal(wl_registry* registry,
+@@ -676,8 +677,11 @@ void WaylandConnection::HandleGlobal(wl_registry* registry,
    } else if (!linux_drm_syncobj_manager_ &&
               (UNSAFE_TODO(
                    strcmp(interface, "wp_linux_drm_syncobj_manager_v1")) == 0)) {
@@ -61,7 +61,7 @@ index 7e3c92a47b..b5b961f0bf 100644
            registry, name, std::min(version, kMaxLinuxDrmSyncobjVersion));
        if (!linux_drm_syncobj_manager_) {
 diff --git i/ui/ozone/platform/wayland/host/wayland_frame_manager.cc w/ui/ozone/platform/wayland/host/wayland_frame_manager.cc
-index b0bea4e3bd..834c893168 100644
+index 5ab32769de..c5c016289b 100644
 --- i/ui/ozone/platform/wayland/host/wayland_frame_manager.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_frame_manager.cc
 @@ -45,6 +45,14 @@ constexpr uint32_t kMaxFramesInFlight = 3u;
@@ -79,7 +79,7 @@ index b0bea4e3bd..834c893168 100644
  constexpr base::TimeDelta kPresentationFlushTimerDuration =
      base::Milliseconds(160);
  constexpr base::TimeDelta kPresentationFlushTimerStopThreshold =
-@@ -615,6 +623,7 @@ void WaylandFrameManager::HandleFrameCallback(wl_callback* callback) {
+@@ -620,6 +628,7 @@ void WaylandFrameManager::HandleFrameCallback(wl_callback* callback) {
        << "surface=" << window_->root_surface()->get_surface_id()
        << " recovered from frame callback freeze";
    frame_callback_timer_.Stop();
@@ -87,7 +87,7 @@ index b0bea4e3bd..834c893168 100644
    frame_callback_freeze_detected_ = false;
    EvaluateShouldSkipFrameCallbacks();
  
-@@ -900,6 +909,7 @@ void WaylandFrameManager::MaybeProcessSubmittedFrames() {
+@@ -914,6 +923,7 @@ void WaylandFrameManager::MaybeProcessSubmittedFrames() {
                        on_submission_count);
  
    if (on_submission_count > 0) {
@@ -95,7 +95,7 @@ index b0bea4e3bd..834c893168 100644
      std::vector<wl::WaylandPresentationInfo> presentation_infos =
          GetReadyPresentations();
  
-@@ -1011,6 +1021,60 @@ void WaylandFrameManager::ClearProcessedSubmittedFrames() {
+@@ -1030,6 +1040,60 @@ void WaylandFrameManager::ClearProcessedSubmittedFrames() {
    }
  }
  
@@ -156,7 +156,7 @@ index b0bea4e3bd..834c893168 100644
  void WaylandFrameManager::FrameCallbackTimeout() {
    DVLOG(1) << "surface=" << window_->root_surface()->get_surface_id()
             << " frame callback timed out";
-@@ -1061,6 +1125,8 @@ void WaylandFrameManager::Hide() {
+@@ -1080,6 +1144,8 @@ void WaylandFrameManager::Hide() {
      submitted_frames_.back()->feedback = gfx::PresentationFeedback::Failure();
    }
  
@@ -165,7 +165,7 @@ index b0bea4e3bd..834c893168 100644
    // Discard |pending_frames_| since they're not going to be used when hidden.
    for (auto& frame : pending_frames_) {
      DCHECK(frame) << "Can't perform Hide() during a frame playback.";
-@@ -1196,6 +1262,7 @@ void WaylandFrameManager::ClearStates() {
+@@ -1215,6 +1281,7 @@ void WaylandFrameManager::ClearStates() {
    pending_frames_.clear();
  
    presentation_flush_timer_.Stop();
@@ -202,10 +202,10 @@ index 59b597cec0..30e58a6362 100644
  
    // Indicates that a graphics freeze was detected from the compositor no longer
 diff --git i/ui/ozone/platform/wayland/host/wayland_window.cc w/ui/ozone/platform/wayland/host/wayland_window.cc
-index 22dd0b2f22..81a8cf9004 100644
+index eaab849680..5d4bd50b37 100644
 --- i/ui/ozone/platform/wayland/host/wayland_window.cc
 +++ w/ui/ozone/platform/wayland/host/wayland_window.cc
-@@ -752,6 +752,20 @@ bool WaylandWindow::CanDispatchEvent(const PlatformEvent& event) {
+@@ -832,6 +832,20 @@ bool WaylandWindow::CanDispatchEvent(const PlatformEvent& event) {
  uint32_t WaylandWindow::DispatchEvent(const PlatformEvent& native_event) {
    Event* event = static_cast<Event*>(native_event);
  
@@ -227,7 +227,7 @@ index 22dd0b2f22..81a8cf9004 100644
      auto* event_grabber =
          connection_->window_manager()->located_events_grabber();
 diff --git i/ui/ozone/platform/wayland/wayland_buffer_manager_unittest.cc w/ui/ozone/platform/wayland/wayland_buffer_manager_unittest.cc
-index eda4871231..409fdd6b8d 100644
+index 8a7725bcbd..93d3560ff6 100644
 --- i/ui/ozone/platform/wayland/wayland_buffer_manager_unittest.cc
 +++ w/ui/ozone/platform/wayland/wayland_buffer_manager_unittest.cc
 @@ -3,6 +3,7 @@
@@ -238,7 +238,7 @@ index eda4871231..409fdd6b8d 100644
  #include <errno.h>
  #include <overlay-prioritizer-client-protocol.h>
  #include <sys/stat.h>
-@@ -39,10 +40,12 @@
+@@ -40,10 +41,12 @@
  #include "ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h"
  #include "ui/ozone/platform/wayland/host/wayland_connection.h"
  #include "ui/ozone/platform/wayland/host/wayland_frame_manager.h"
@@ -250,8 +250,8 @@ index eda4871231..409fdd6b8d 100644
 +#include "ui/ozone/platform/wayland/test/mock_pointer.h"
  #include "ui/ozone/platform/wayland/test/mock_surface.h"
  #include "ui/ozone/platform/wayland/test/mock_zwp_linux_dmabuf.h"
- #include "ui/ozone/platform/wayland/test/test_overlay_prioritized_surface.h"
-@@ -3090,6 +3093,96 @@ TEST_P(WaylandBufferManagerTest,
+ #include "ui/ozone/platform/wayland/test/test_buffer.h"
+@@ -3158,6 +3161,96 @@ TEST_P(WaylandBufferManagerTest,
    DisableSyncOnTearDown();
  }
  

@@ -8,8 +8,12 @@
 #include <utility>
 #include <vector>
 
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback.h"
+#include "base/location.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
@@ -17,12 +21,16 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/favicon/favicon_utils.h"
+#include "chrome/browser/file_select_helper.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/accelerator_table.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/status_bubble.h"
 #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -31,23 +39,43 @@
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/favicon/core/favicon_driver_observer.h"
 #include "components/input/native_web_keyboard_event.h"
+#include "components/javascript_dialogs/app_modal_dialog_manager.h"
 #include "components/prefs/pref_service.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/split_tab_data.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/vector_icons/vector_icons.h"
+#include "components/zoom/page_zoom.h"
+#include "components/zoom/zoom_controller.h"
+#include "content/public/browser/file_select_listener.h"
+#include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/reload_type.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/site_instance.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/download_item_utils.h"
+#include "content/public/browser/download_manager.h"
 #include "content/public/browser/web_contents.h"
+#include "components/download/public/common/download_item.h"
 #include "content/public/browser/web_contents_delegate.h"
+#include "content/public/common/page_zoom.h"
 #include "navegador/browser/containers/containers.h"
 #include "navegador/browser/containers/espacos_dados.h"
 #include "navegador/browser/ui/containers/espaco.h"
 #include "navegador/browser/divisao/divisao.h"
+#include "navegador/browser/ui/atalhos.h"
+#include "navegador/browser/ui/movimento.h"
 #include "navegador/browser/ui/visual.h"
 #include "navegador/icones/menu/vector_icons.h"
+#include "net/http/http_response_headers.h"
+#include "net/http/http_status_code.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
+#include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+#include "ui/base/accelerators/accelerator.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/image_model.h"
@@ -71,7 +99,7 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/display/screen.h"
-#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/views/animation/animation_builder.h"
 #include "ui/views/animation/ink_drop.h"
@@ -81,6 +109,7 @@
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "ui/views/controls/webview/webview.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
@@ -109,6 +138,35 @@ std::map<BrowserWindowInterface*, std::unique_ptr<Previa>>& Previas() {
 // evento da própria página).
 void FecharDepois(BrowserWindowInterface* browser);
 
+// Os atalhos que o Chromium faz na aba ativa. Com o foco na prévia a página é a
+// dela: sem isto o Ctrl+R recarregava a de trás e levava o que a pessoa tinha
+// escrito lá.
+bool EDaPagina(int comando) {
+  switch (comando) {
+    case IDC_BACK:
+    case IDC_BASIC_PRINT:
+    case IDC_BOOKMARK_THIS_TAB:
+    case IDC_CLOSE_FIND_OR_STOP:
+    case IDC_CLOSE_TAB:
+    case IDC_FIND:
+    case IDC_FIND_NEXT:
+    case IDC_FIND_PREVIOUS:
+    case IDC_FORWARD:
+    case IDC_PRINT:
+    case IDC_RELOAD:
+    case IDC_RELOAD_BYPASSING_CACHE:
+    case IDC_SAVE_PAGE:
+    case IDC_SHOW_READING_MODE_KEYBOARD:
+    case IDC_VIEW_SOURCE:
+    case IDC_ZOOM_MINUS:
+    case IDC_ZOOM_NORMAL:
+    case IDC_ZOOM_PLUS:
+      return true;
+    default:
+      return false;
+  }
+}
+
 // Conteúdo da janelinha da prévia: o fundo escurecido por cima da página e o
 // cartão no meio, com o cabeçalho e a página.
 class Tela : public views::View {
@@ -117,8 +175,10 @@ class Tela : public views::View {
  public:
   Tela(base::RepeatingClosure fechar,
        base::RepeatingClosure abrir_como_aba,
-       base::RepeatingClosure dividir)
-      : fechar_(std::move(fechar)) {
+       base::RepeatingClosure dividir,
+       base::RepeatingCallback<void(int)> comando,
+       Profile* perfil)
+      : fechar_(std::move(fechar)), comando_(std::move(comando)) {
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
     layer()->SetBackgroundBlur(10);
@@ -138,19 +198,24 @@ class Tela : public views::View {
 
     auto* textos = cabecalho_->AddChildView(std::make_unique<views::View>());
     textos->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 1));
+        views::BoxLayout::Orientation::kVertical));
     textos->SetCanProcessEventsWithinSubtree(false);
     layout->SetFlexForView(textos, 1);
     const gfx::FontList base;
     titulo_ = textos->AddChildView(std::make_unique<views::Label>());
+    titulo_->SetSubpixelRenderingEnabled(false);
     titulo_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     titulo_->SetElideBehavior(gfx::ELIDE_TAIL);
     titulo_->SetFontList(base.DeriveWithSizeDelta(13 - base.GetFontSize())
                              .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
+    // A altura de linha da fonte afastava as duas e as encostava nas bordas.
+    titulo_->SetLineHeight(18);
     endereco_ = textos->AddChildView(std::make_unique<views::Label>());
+    endereco_->SetSubpixelRenderingEnabled(false);
     endereco_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     endereco_->SetElideBehavior(gfx::ELIDE_MIDDLE);
     endereco_->SetFontList(base.DeriveWithSizeDelta(11 - base.GetFontSize()));
+    endereco_->SetLineHeight(15);
 
     botoes_.push_back(cabecalho_->AddChildView(CriarBotao(
         icones_menu::kColumns2Icon, u"Dividir com a aba", std::move(dividir))));
@@ -161,6 +226,18 @@ class Tela : public views::View {
         vector_icons::kCloseIcon, u"Fechar a prévia (Esc)", fechar_)));
 
     pagina_ = AddChildView(std::make_unique<views::WebView>());
+
+    // Aqui, e não no teclado da página: valem também com o foco num botão do
+    // cabeçalho. Registrados depois dos da janela, vêm antes deles. Um atalho
+    // da pessoa (o Ctrl+S mostra a lateral) continua sendo dela.
+    for (const AcceleratorMapping& atalho : GetAcceleratorList()) {
+      const ui::Accelerator teclas(atalho.keycode, atalho.modifiers);
+      if (EDaPagina(atalho.command_id) &&
+          !atalhos::EDoNavegador(perfil, teclas) &&
+          comandos_.emplace(teclas, atalho.command_id).second) {
+        AddAccelerator(teclas);
+      }
+    }
   }
 
   views::WebView* pagina() { return pagina_; }
@@ -237,6 +314,25 @@ class Tela : public views::View {
     }
   }
 
+  // Com o foco fora da prévia (na barra de endereço), as teclas são da janela.
+  bool CanHandleAccelerators() const override {
+    const views::FocusManager* foco = GetFocusManager();
+    return foco && Contains(foco->GetFocusedView()) &&
+           views::View::CanHandleAccelerators();
+  }
+
+  bool AcceleratorPressed(const ui::Accelerator& teclas) override {
+    const auto comando = comandos_.find(teclas);
+    if (comando == comandos_.end()) {
+      return false;
+    }
+    // Segurar o Ctrl+R não recarrega sem parar (o zoom repete).
+    if (!teclas.IsRepeat() || IsCommandRepeatable(comando->second)) {
+      comando_.Run(comando->second);
+    }
+    return true;
+  }
+
   bool OnMousePressed(const ui::MouseEvent& event) override {
     // Clicar fora do cartão fecha (como no Zen).
     if (!Cartao().Contains(event.location())) {
@@ -269,6 +365,8 @@ class Tela : public views::View {
   }
 
   base::RepeatingClosure fechar_;
+  base::RepeatingCallback<void(int)> comando_;
+  std::map<ui::Accelerator, int> comandos_;
   raw_ptr<views::View> cabecalho_ = nullptr;
   raw_ptr<views::ImageView> icone_ = nullptr;
   raw_ptr<views::Label> titulo_ = nullptr;
@@ -285,9 +383,19 @@ END_METADATA
 // página chegar. A página nova (outro processo) ganha o fundo também.
 class FundoDaPrevia : public content::WebContentsObserver {
  public:
-  FundoDaPrevia(content::WebContents* contents, SkColor cor)
+  // `sem_pagina`: o site respondeu sem página (204, 205), e a prévia não tem o
+  // que mostrar. `download`: o link era de baixar. `pede_login`: o site pede
+  // usuário e senha numa janelinha, que só a aba tem.
+  FundoDaPrevia(content::WebContents* contents,
+                SkColor cor,
+                base::RepeatingClosure sem_pagina,
+                base::RepeatingClosure download,
+                base::RepeatingClosure pede_login)
       : content::WebContentsObserver(contents),
-        cor_(SkColorSetA(cor, SK_AlphaOPAQUE)) {
+        cor_(SkColorSetA(cor, SK_AlphaOPAQUE)),
+        sem_pagina_(std::move(sem_pagina)),
+        download_(std::move(download)),
+        pede_login_(std::move(pede_login)) {
     Aplicar();
   }
 
@@ -295,6 +403,30 @@ class FundoDaPrevia : public content::WebContentsObserver {
   void RenderViewHostChanged(content::RenderViewHost* antiga,
                              content::RenderViewHost* nova) override {
     Aplicar();
+  }
+  void DidFinishNavigation(content::NavigationHandle* navegacao) override {
+    if (!navegacao->IsInPrimaryMainFrame()) {
+      return;
+    }
+    if (navegacao->HasCommitted()) {
+      if (navegacao->GetAuthChallengeInfo()) {
+        pede_login_.Run();
+      }
+      return;
+    }
+    const net::HttpResponseHeaders* resposta = navegacao->GetResponseHeaders();
+    const int codigo = resposta ? resposta->response_code() : 0;
+    // Só na chegada: um download pedido de dentro da página aberta não fecha
+    // ela.
+    if (!web_contents()->GetController().IsInitialNavigation()) {
+      return;
+    }
+    if (navegacao->IsDownload()) {
+      download_.Run();
+    } else if (codigo == net::HTTP_NO_CONTENT ||
+               codigo == net::HTTP_RESET_CONTENT) {
+      sem_pagina_.Run();
+    }
   }
 
  private:
@@ -306,6 +438,73 @@ class FundoDaPrevia : public content::WebContentsObserver {
   }
 
   const SkColor cor_;
+  const base::RepeatingClosure sem_pagina_;
+  const base::RepeatingClosure download_;
+  const base::RepeatingClosure pede_login_;
+};
+
+// O link da prévia era um download: avisa quando o destino do arquivo está
+// decidido (ou o download acabou). Até lá a página tem que existir: com
+// "Perguntar onde salvar", sem ela o Chromium cancela em silêncio
+// (DownloadFilePicker).
+class EsperaDoDownload : public content::DownloadManager::Observer,
+                         public download::DownloadItem::Observer {
+ public:
+  EsperaDoDownload(content::WebContents* pagina, base::OnceClosure pronto)
+      : pagina_(pagina), pronto_(std::move(pronto)) {
+    lista_.Observe(pagina->GetBrowserContext()->GetDownloadManager());
+  }
+
+  // content::DownloadManager::Observer:
+  void OnDownloadCreated(content::DownloadManager* manager,
+                         download::DownloadItem* item) override {
+    if (content::DownloadItemUtils::GetWebContents(item) == pagina_ &&
+        !item_.IsObserving()) {
+      item_.Observe(item);
+      OnDownloadUpdated(item);
+    }
+  }
+  void OnDownloadDropped(content::DownloadManager* manager) override {
+    Terminar();
+  }
+  void ManagerGoingDown(content::DownloadManager* manager) override {
+    lista_.Reset();
+  }
+
+  // download::DownloadItem::Observer:
+  void OnDownloadUpdated(download::DownloadItem* item) override {
+    if (!item->GetTargetFilePath().empty() ||
+        item->GetState() != download::DownloadItem::IN_PROGRESS) {
+      Terminar();
+    }
+  }
+  void OnDownloadDestroyed(download::DownloadItem* item) override {
+    item_.Reset();
+    Terminar();
+  }
+
+ private:
+  void Terminar() {
+    if (pronto_) {
+      std::move(pronto_).Run();
+    }
+  }
+
+  const raw_ptr<content::WebContents> pagina_;
+  base::OnceClosure pronto_;
+  base::ScopedObservation<content::DownloadManager,
+                          content::DownloadManager::Observer>
+      lista_{this};
+  base::ScopedObservation<download::DownloadItem,
+                          download::DownloadItem::Observer>
+      item_{this};
+};
+
+// Pra onde vai a página que sai da prévia.
+enum class Destino {
+  kAba,
+  kDivisao,
+  kFundo,  // Aba ao lado da de origem, sem ir pra ela.
 };
 
 class Previa : public content::WebContentsDelegate,
@@ -323,10 +522,7 @@ class Previa : public content::WebContentsDelegate,
 
   ~Previa() override {
     TirarTela();
-    fundo_.reset();
-    if (contents_) {
-      contents_->SetDelegate(nullptr);
-    }
+    LargarPagina();
     contents_.reset();
   }
 
@@ -351,24 +547,34 @@ class Previa : public content::WebContentsDelegate,
             favicon::ContentFaviconDriver::FromWebContents(contents_.get())) {
       icones_.Observe(icones);
     }
+    // O zoom, como o da aba (que fica com este mesmo quando a prévia vira uma).
+    zoom::ZoomController::CreateForWebContents(contents_.get());
 
     // Camada por cima das páginas, filha do MultiContentsView (o layout
     // dele estica ela pela área toda). Na mesma janela, a página da prévia
     // recebe o teclado como uma aba.
     views::View* area = janela_->contents_container();
     tela_ = area->AddChildView(std::make_unique<Tela>(
-        base::BindRepeating(&FecharDepois, browser_.get()),
+        base::BindRepeating(&Previa::PedirPraFechar, base::Unretained(this)),
         base::BindRepeating(&Previa::AbrirComoAba, base::Unretained(this),
-                            /*dividir=*/false),
+                            Destino::kAba),
         base::BindRepeating(&Previa::AbrirComoAba, base::Unretained(this),
-                            /*dividir=*/true)));
+                            Destino::kDivisao),
+        base::BindRepeating(&Previa::Comando, base::Unretained(this)), perfil));
     tela_->SetID(visual::kIdPrevia);
     tela_->DefinirIcone(favicon::GetDefaultFavicon().AsImageSkia());
     tela_->pagina()->SetWebContents(contents_.get());
     fundo_ = std::make_unique<FundoDaPrevia>(
-        contents_.get(), tela_->GetColorProvider()->GetColor(ui::kColorSysSurface));
+        contents_.get(),
+        tela_->GetColorProvider()->GetColor(ui::kColorSysSurface),
+        base::BindRepeating(&FecharDepois, browser_.get()),
+        base::BindRepeating(&Previa::VirouDownload, base::Unretained(this)),
+        base::BindRepeating(&Previa::LoginComoAba, base::Unretained(this)));
     AtualizarTextos(url);
     area->InvalidateLayout();
+    // Já, antes da escala da entrada: o tamanho da página sai das coordenadas
+    // da janela, que contam o transform da camada, e ela nascia com 92%.
+    janela_->GetWidget()->LayoutRootViewIfNecessary();
 
     content::NavigationController::LoadURLParams carregar(url);
     carregar.referrer = referrer;
@@ -378,22 +584,34 @@ class Previa : public content::WebContentsDelegate,
 
     // Nasce do ponto do clique (o ponteiro, no Shift+clique), crescendo e
     // aparecendo. Com "menos movimento" no sistema, aparece de uma vez.
-    gfx::Point ponto = display::Screen::Get()->GetCursorScreenPoint();
-    views::View::ConvertPointFromScreen(tela_, &ponto);
-    gfx::Transform inicio;
-    inicio.Translate(ponto.x(), ponto.y());
-    inicio.Scale(0.92, 0.92);
-    inicio.Translate(-ponto.x(), -ponto.y());
-    tela_->layer()->SetTransform(inicio);
-    tela_->layer()->SetOpacity(0.0f);
-    views::AnimationBuilder()
-        .Once()
-        .SetDuration(
-            gfx::Animation::RichAnimationDuration(base::Milliseconds(260)))
-        .SetOpacity(tela_->layer(), 1.0f, gfx::Tween::EASE_OUT)
-        .SetTransform(tela_->layer(), gfx::Transform(),
-                      gfx::Tween::FAST_OUT_SLOW_IN);
+    if (movimento::Permitido()) {
+      gfx::Point ponto = display::Screen::Get()->GetCursorScreenPoint();
+      views::View::ConvertPointFromScreen(tela_, &ponto);
+      gfx::Transform inicio;
+      inicio.Translate(ponto.x(), ponto.y());
+      inicio.Scale(0.92, 0.92);
+      inicio.Translate(-ponto.x(), -ponto.y());
+      tela_->layer()->SetTransform(inicio);
+      tela_->layer()->SetOpacity(0.0f);
+      // Um layout no meio da entrada (a janela mudou de tamanho) mede a página
+      // encolhida: no fim, de novo.
+      views::AnimationBuilder()
+          .OnEnded(base::BindOnce(&Previa::AcertarPagina,
+                                  weak_factory_.GetWeakPtr()))
+          .OnAborted(base::BindOnce(&Previa::AcertarPagina,
+                                    weak_factory_.GetWeakPtr()))
+          .Once()
+          .SetDuration(base::Milliseconds(260))
+          .SetOpacity(tela_->layer(), 1.0f, gfx::Tween::EASE_OUT)
+          .SetTransform(tela_->layer(), gfx::Transform(),
+                        gfx::Tween::FAST_OUT_SLOW_IN);
+    }
     tela_->pagina()->RequestFocus();
+
+    // O endereço do link, no canto da janela, ficava por cima da prévia.
+    for (StatusBubble* endereco : janela_->GetStatusBubbles()) {
+      endereco->Hide();
+    }
 
     browser_->GetTabStripModel()->AddObserver(this);
     janela_widget_.Observe(janela_->GetWidget());
@@ -408,8 +626,7 @@ class Previa : public content::WebContentsDelegate,
   // Fecha esmaecendo (120 ms; com "menos movimento", na hora). Devolve
   // quanto falta pra sumir de vez.
   base::TimeDelta EsconderAnimado() {
-    const base::TimeDelta tempo =
-        gfx::Animation::RichAnimationDuration(base::Milliseconds(120));
+    const base::TimeDelta tempo = movimento::Duracao(base::Milliseconds(120));
     if (!tela_ || !tela_->GetVisible() || tempo.is_zero()) {
       Esconder();
       return base::TimeDelta();
@@ -422,6 +639,8 @@ class Previa : public content::WebContentsDelegate,
         .SetOpacity(tela_->layer(), 0.0f, gfx::Tween::EASE_IN);
     return tempo;
   }
+
+  base::WeakPtr<Previa> Fraco() { return weak_factory_.GetWeakPtr(); }
 
   // Volta o foco pra aba de origem (a prévia está fechando).
   void DevolverFoco() {
@@ -445,11 +664,13 @@ class Previa : public content::WebContentsDelegate,
     }
     // Aba nova (Ctrl+clique etc.): como se viesse da aba de origem (mesmo
     // container e espaço). Shift+clique aqui dentro vira aba também.
-    NavigateParams nav(browser_, params.url, params.transition);
-    nav.FillNavigateParamsFromOpenURLParams(params);
-    if (!origem_ || janela_fechando_) {
+    // Sem gesto da pessoa é a página abrindo janelas sozinha: na prévia não
+    // há o aviso de pop-up bloqueado, então nada acontece.
+    if (!origem_ || janela_fechando_ || !params.user_gesture) {
       return nullptr;
     }
+    NavigateParams nav(browser_, params.url, params.transition);
+    nav.FillNavigateParamsFromOpenURLParams(params);
     nav.source_contents = origem_;
     if (nav.disposition == WindowOpenDisposition::kNewWindow ||
         nav.disposition == WindowOpenDisposition::kNewPopup) {
@@ -471,8 +692,15 @@ class Previa : public content::WebContentsDelegate,
       bool user_gesture,
       bool* was_blocked) override {
     // target=_blank e window.open: a janela que a página pede (popup de
-    // login continua popup, com o window.opener).
+    // login continua popup, com o window.opener). Só com um gesto da pessoa,
+    // como nas abas.
     if (!origem_ || janela_fechando_) {
+      return nullptr;
+    }
+    if (!user_gesture) {
+      if (was_blocked) {
+        *was_blocked = true;
+      }
       return nullptr;
     }
     NavigateParams nav(browser_, std::move(new_contents));
@@ -501,7 +729,7 @@ class Previa : public content::WebContentsDelegate,
     if ((event.windows_key_code == ui::VKEY_ESCAPE && modificadores == 0) ||
         (event.windows_key_code == ui::VKEY_W &&
          modificadores == blink::WebInputEvent::kControlKey)) {
-      FecharDepois(browser_);
+      PedirPraFechar();
       return content::KeyboardEventProcessingResult::HANDLED;
     }
     return content::KeyboardEventProcessingResult::NOT_HANDLED;
@@ -517,6 +745,58 @@ class Previa : public content::WebContentsDelegate,
 
   void CloseContents(content::WebContents* source) override {
     FecharDepois(browser_);
+  }
+
+  // A resposta do "Sair do site?" (PedirPraFechar). Quem destrói a página é a
+  // prévia, então ela não segue pro ClosePage.
+  void BeforeUnloadFired(content::WebContents* source,
+                         bool proceed,
+                         bool* proceed_to_fire_unload) override {
+    *proceed_to_fire_unload = false;
+    if (proceed) {
+      FecharDepois(browser_);
+    } else if (trocou_de_aba_) {
+      // Fora do aviso: virar aba troca o dono da página.
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(&Previa::AbrirComoAba, weak_factory_.GetWeakPtr(),
+                         Destino::kFundo));
+    }
+  }
+
+  // Ctrl+rodinha.
+  void ContentsZoomChange(bool zoom_in) override {
+    Comando(zoom_in ? IDC_ZOOM_PLUS : IDC_ZOOM_MINUS);
+  }
+
+  // alert, confirm e prompt. O diálogo da aba (TabModalDialogManager) só serve
+  // pra quem está na lista de abas; este é o da janela.
+  content::JavaScriptDialogManager* GetJavaScriptDialogManager(
+      content::WebContents* source) override {
+    return javascript_dialogs::AppModalDialogManager::GetInstance();
+  }
+
+  void RunFileChooser(content::RenderFrameHost* quadro,
+                      scoped_refptr<content::FileSelectListener> resposta,
+                      const blink::mojom::FileChooserParams& params) override {
+    FileSelectHelper::RunFileChooser(quadro, std::move(resposta), params);
+  }
+
+  void EnumerateDirectory(content::WebContents* source,
+                          scoped_refptr<content::FileSelectListener> resposta,
+                          const base::FilePath& pasta) override {
+    FileSelectHelper::EnumerateDirectory(source, std::move(resposta), pasta);
+  }
+
+  // Tela cheia é da aba (a janela inteira muda): a prévia vira uma, fora do
+  // pedido da página, e o pedido segue por ela.
+  void EnterFullscreenModeForTab(
+      content::RenderFrameHost* quadro,
+      const blink::mojom::FullscreenOptions& opcoes) override {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&Previa::TelaCheiaComoAba, weak_factory_.GetWeakPtr(),
+                       quadro->GetGlobalId(), opcoes.Clone()));
   }
 
   void NavigationStateChanged(content::WebContents* source,
@@ -538,6 +818,18 @@ class Previa : public content::WebContentsDelegate,
       origem_ = nullptr;
       FecharDepois(browser_);
     } else if (selection.active_tab_changed()) {
+      // Com algo escrito nela, vira aba ao lado da de origem em vez de sumir.
+      // A própria página diz se tem o que perder, sem perguntar à pessoa.
+      if (trocou_de_aba_) {
+        return;
+      }
+      if (contents_ && tela_ && !espera_ &&
+          contents_->NeedToFireBeforeUnload()) {
+        trocou_de_aba_ = true;
+        Esconder();
+        contents_->DispatchBeforeUnload(/*auto_cancel=*/true);
+        return;
+      }
       FecharDepois(browser_);
     }
   }
@@ -564,15 +856,34 @@ class Previa : public content::WebContentsDelegate,
     // A página sai já: na saída do navegador a tarefa do FecharDepois pode
     // não rodar, e uma WebContents viva segura o perfil. O fechar da janela
     // é assíncrono, então não estamos dentro de um evento dela.
-    fundo_.reset();
-    if (contents_) {
-      contents_->SetDelegate(nullptr);
-      contents_.reset();
-    }
+    LargarPagina();
+    contents_.reset();
     FecharDepois(browser_);
   }
 
  private:
+  // A pessoa quer fechar (Esc, Ctrl+W, "x", clique fora): a página que
+  // confere algo antes de sair pergunta, como numa aba.
+  void PedirPraFechar() {
+    if (contents_ && contents_->NeedToFireBeforeUnload()) {
+      contents_->DispatchBeforeUnload(/*auto_cancel=*/false);
+      return;
+    }
+    FecharDepois(browser_);
+  }
+
+  // Some da tela já; a página, quando o destino do arquivo estiver decidido.
+  void VirouDownload() {
+    if (!contents_ || espera_) {
+      return;
+    }
+    espera_ = std::make_unique<EsperaDoDownload>(
+        contents_.get(), base::BindOnce(&FecharDepois, browser_.get()));
+    // De uma vez: ela mal apareceu, e ainda não tinha página.
+    Esconder();
+    DevolverFoco();
+  }
+
   // Tira a camada da janela (a página dela sai antes).
   void TirarTela() {
     icones_.Reset();
@@ -583,6 +894,105 @@ class Previa : public content::WebContentsDelegate,
     views::View* area = tela_->parent();
     area->RemoveChildViewT(tela_.ExtractAsDangling());
     area->InvalidateLayout();
+  }
+
+  // A página deixa de ser da prévia (vai sair ou virar aba). Os diálogos dela
+  // são do delegate: um alert aberto fecha enquanto ainda há um.
+  void LargarPagina() {
+    espera_.reset();
+    fundo_.reset();
+    if (contents_) {
+      javascript_dialogs::AppModalDialogManager::GetInstance()->CancelDialogs(
+          contents_.get(), /*reset_state=*/true);
+      contents_->SetDelegate(nullptr);
+    }
+  }
+
+  void AcertarPagina() {
+    if (tela_) {
+      tela_->pagina()->holder()->InvalidateLayout();
+    }
+  }
+
+  // Um atalho da página (EDaPagina). Os que a prévia não tem (procurar,
+  // imprimir, salvar, favoritar) não fazem nada, em vez de agir na aba de trás.
+  void Comando(int comando) {
+    if (!contents_) {
+      return;
+    }
+    content::NavigationController& historico = contents_->GetController();
+    switch (comando) {
+      case IDC_RELOAD:
+        historico.Reload(content::ReloadType::NORMAL,
+                         /*check_for_repost=*/true);
+        break;
+      case IDC_RELOAD_BYPASSING_CACHE:
+        historico.Reload(content::ReloadType::BYPASSING_CACHE,
+                         /*check_for_repost=*/true);
+        break;
+      case IDC_BACK:
+        if (historico.CanGoBack()) {
+          historico.GoBack();
+        }
+        break;
+      case IDC_FORWARD:
+        if (historico.CanGoForward()) {
+          historico.GoForward();
+        }
+        break;
+      case IDC_ZOOM_PLUS:
+        zoom::PageZoom::Zoom(contents_.get(), content::PAGE_ZOOM_IN);
+        break;
+      case IDC_ZOOM_MINUS:
+        zoom::PageZoom::Zoom(contents_.get(), content::PAGE_ZOOM_OUT);
+        break;
+      case IDC_ZOOM_NORMAL:
+        zoom::PageZoom::Zoom(contents_.get(), content::PAGE_ZOOM_RESET);
+        break;
+      case IDC_CLOSE_FIND_OR_STOP:
+      case IDC_CLOSE_TAB:
+        PedirPraFechar();
+        break;
+      default:
+        break;
+    }
+  }
+
+  void TelaCheiaComoAba(content::GlobalRenderFrameHostId id_do_quadro,
+                        blink::mojom::FullscreenOptionsPtr opcoes) {
+    content::WebContents* const pagina = contents_.get();
+    if (!pagina || !tela_) {
+      return;
+    }
+    AbrirComoAba(Destino::kAba);
+    content::RenderFrameHost* const quadro =
+        content::RenderFrameHost::FromID(id_do_quadro);
+    content::WebContentsDelegate* const aba =
+        virou_aba_ ? pagina->GetDelegate() : nullptr;
+    if (quadro && aba && aba->CanEnterFullscreenModeForTab(quadro)) {
+      aba->EnterFullscreenModeForTab(quadro, *opcoes);
+    }
+  }
+
+  // Fora do aviso da navegação: virar aba troca o dono da página. A aba
+  // recarrega e mostra a janelinha de usuário e senha.
+  void LoginComoAba() {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<Previa> previa) {
+              content::WebContents* const pagina =
+                  previa ? previa->contents_.get() : nullptr;
+              if (!pagina || !previa->tela_) {
+                return;
+              }
+              previa->AbrirComoAba(Destino::kAba);
+              if (previa->virou_aba_) {
+                pagina->GetController().Reload(content::ReloadType::NORMAL,
+                                               /*check_for_repost=*/true);
+              }
+            },
+            weak_factory_.GetWeakPtr()));
   }
 
   void AtualizarTextos(const GURL& url) {
@@ -597,18 +1007,24 @@ class Previa : public content::WebContentsDelegate,
     tela_->DefinirTextos(titulo, base::UTF8ToUTF16(url.spec()));
   }
 
-  void AbrirComoAba(bool dividir) {
+  void AbrirComoAba(Destino destino) {
     TabStripModel* modelo = browser_->GetTabStripModel();
     const int indice = modelo->GetIndexOfWebContents(origem_);
-    if (!contents_ || indice == TabStripModel::kNoTab) {
+    if (!contents_ || !tela_ || indice == TabStripModel::kNoTab) {
       FecharDepois(browser_);
       return;
     }
     browser_->GetTabStripModel()->RemoveObserver(this);
     icones_.Reset();
-    fundo_.reset();
+    // Ao esconder a prévia com o foco dentro dela, o Views avançava até
+    // o logo da lateral. A troca de aba guardava esse foco para a origem,
+    // e fechar a nova aba pelo teclado voltava ao logo em vez da página.
+    if (auto* foco = janela_->GetFocusManager();
+        foco && tela_->Contains(foco->GetFocusedView())) {
+      foco->ClearFocus();
+    }
     tela_->pagina()->SetWebContents(nullptr);
-    contents_->SetDelegate(nullptr);
+    LargarPagina();
     std::unique_ptr<content::WebContents> pagina = std::move(contents_);
     content::WebContents* nova = pagina.get();
     Esconder();
@@ -624,19 +1040,29 @@ class Previa : public content::WebContentsDelegate,
               ->GetIndexRange()
               .end());
     }
-    modelo->InsertWebContentsAt(onde, std::move(pagina),
-                                AddTabTypes::ADD_ACTIVE,
-                                modelo->GetTabGroupForTab(indice));
-    if (dividir) {
+    // Preserve o vínculo do link. Com outras abas à direita, o modelo
+    // precisa saber a qual aba voltar quando esta for fechada.
+    // Pra dividir, ela só fica ativa já dentro da divisão (o Juntar ativa):
+    // ativa e sozinha por um instante, a barra pegava a cor da página nova e
+    // ficava com ela no endereço e no recarregar.
+    modelo->InsertWebContentsAt(
+        onde, std::move(pagina),
+        (destino == Destino::kAba ? AddTabTypes::ADD_ACTIVE
+                                  : AddTabTypes::ADD_NONE) |
+            AddTabTypes::ADD_INHERIT_OPENER,
+        modelo->GetTabGroupForTab(indice));
+    if (destino == Destino::kDivisao) {
       // À direita da origem; numa divisão, entra nela (até 4 abas).
       tabs::TabInterface* const aba_nova =
           tabs::TabInterface::MaybeGetFromContents(nova);
-      if (aba_nova) {
-        divisao::Juntar(modelo, aba_nova, aba_de_origem,
-                        divisao::Lado::kDireita);
+      if (!aba_nova || !divisao::Juntar(modelo, aba_nova, aba_de_origem,
+                                        divisao::Lado::kDireita)) {
+        modelo->ActivateTabAt(modelo->GetIndexOfWebContents(nova));
       }
     }
-    nova->Focus();
+    if (destino != Destino::kFundo) {
+      nova->Focus();
+    }
     FecharDepois(browser_);
   }
 
@@ -645,9 +1071,12 @@ class Previa : public content::WebContentsDelegate,
   raw_ptr<content::WebContents> origem_;
   bool janela_fechando_ = false;
   bool virou_aba_ = false;
+  // A pessoa foi pra outra aba e a página ainda vai dizer se quer ficar.
+  bool trocou_de_aba_ = false;
   std::unique_ptr<content::WebContents> contents_;
   // Declarado depois do contents_: sai antes dele.
   std::unique_ptr<FundoDaPrevia> fundo_;
+  std::unique_ptr<EsperaDoDownload> espera_;
   raw_ptr<Tela> tela_ = nullptr;
   views::UnhandledKeyboardEventHandler teclas_;
   base::ScopedObservation<favicon::FaviconDriver,
@@ -655,6 +1084,7 @@ class Previa : public content::WebContentsDelegate,
       icones_{this};
   base::ScopedObservation<views::Widget, views::WidgetObserver> janela_widget_{
       this};
+  base::WeakPtrFactory<Previa> weak_factory_{this};
 };
 
 void Fechar(BrowserWindowInterface* browser) {
@@ -677,18 +1107,24 @@ void FecharDepois(BrowserWindowInterface* browser) {
   // que a animação termina (e um quadro de folga).
   const base::TimeDelta tempo = it->second->EsconderAnimado();
   // Só esta prévia: se a pessoa abrir outra (Shift+clique de novo) antes de
-  // a animação acabar, o fechar atrasado fechava a nova. O ponteiro só
-  // serve pra comparar (a nova nasce antes de a antiga ser apagada).
+  // a animação acabar, o fechar atrasado fechava a nova. E a janela pode ter
+  // sumido até lá.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
       base::BindOnce(
-          [](BrowserWindowInterface* browser, const void* qual) {
-            auto it = Previas().find(browser);
-            if (it != Previas().end() && it->second.get() == qual) {
-              Fechar(browser);
+          [](base::WeakPtr<Previa> previa) {
+            if (!previa) {
+              return;
+            }
+            const auto it = std::ranges::find_if(
+                Previas(), [&previa](const auto& janela) {
+                  return janela.second.get() == previa.get();
+                });
+            if (it != Previas().end()) {
+              Fechar(it->first);
             }
           },
-          browser, static_cast<const void*>(it->second.get())),
+          it->second->Fraco()),
       tempo.is_zero() ? base::TimeDelta() : tempo + base::Milliseconds(16));
 }
 

@@ -44,6 +44,17 @@ inline constexpr int kIdPrevia = 0x6E70;
 // Id do painel da Memória (navegador/browser/ui/painel_da_memoria.h), também filho do
 // MultiContentsView e esticado por cima das páginas.
 inline constexpr int kIdMemoria = 0x6E6D;
+// Id da Paleta (navegador/browser/ui/paleta.h) e do alternador do Ctrl+Tab
+// (navegador/browser/ui/alternador.h), idem.
+inline constexpr int kIdPaleta = 0x6E71;
+inline constexpr int kIdAlternador = 0x6E61;
+
+// As camadas nossas que o layout do MultiContentsView estica por cima das
+// páginas (camada nova entra aqui, sem mexer no patch).
+constexpr bool CobreAPagina(int id) {
+  return id == kIdPrevia || id == kIdMemoria || id == kIdPaleta ||
+         id == kIdAlternador;
+}
 
 std::optional<int> LayoutConstantOverride(LayoutConstant constant);
 std::optional<gfx::Insets> LayoutInsetsOverride(LayoutInset inset);

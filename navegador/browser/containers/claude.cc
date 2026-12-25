@@ -1,5 +1,7 @@
 #include "navegador/browser/containers/claude.h"
 
+#include <set>
+#include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -63,8 +65,53 @@ bool EDoClaude(std::string_view extension_id) {
   return extension_id == kIdDaExtensao;
 }
 
+std::string_view SemStatus(std::string_view titulo) {
+  // ⌛ (U+231B), ⏳ (U+23F3), 🔔 (U+1F514), ✅ (U+2705), o seletor de emoji
+  // (U+FE0F) e espaço, em qualquer ordem, no começo.
+  static constexpr std::string_view kPrefixos[] = {
+      "\u231B", "\u23F3", "\U0001F514", "\u2705", "\uFE0F", " "};
+  bool tirou = true;
+  while (tirou && !titulo.empty()) {
+    tirou = false;
+    for (std::string_view prefixo : kPrefixos) {
+      if (titulo.starts_with(prefixo)) {
+        titulo.remove_prefix(prefixo.size());
+        tirou = true;
+      }
+    }
+  }
+  return titulo;
+}
+
+bool ComStatus(std::string_view titulo) {
+  for (std::string_view emoji : {"\u231B", "\u23F3", "\U0001F514", "\u2705"}) {
+    if (titulo.starts_with(emoji)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool NomeDoClaude(std::string_view nome) {
-  return base::StartsWith(nome, "Claude", base::CompareCase::INSENSITIVE_ASCII);
+  return base::StartsWith(SemStatus(nome), "Claude",
+                          base::CompareCase::INSENSITIVE_ASCII);
+}
+
+namespace {
+
+std::set<std::string>& Marcados() {
+  static base::NoDestructor<std::set<std::string>> grupos;
+  return *grupos;
+}
+
+}  // namespace
+
+void MarcarGrupo(std::string_view grupo) {
+  Marcados().emplace(grupo);
+}
+
+bool GrupoDoClaude(std::string_view grupo) {
+  return Marcados().contains(std::string(grupo));
 }
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {

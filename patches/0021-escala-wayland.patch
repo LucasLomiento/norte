@@ -1,0 +1,50 @@
+diff --git i/components/viz/service/display_embedder/software_output_device_ozone.cc w/components/viz/service/display_embedder/software_output_device_ozone.cc
+index 0ddd649c0e..7de1e99b81 100644
+--- i/components/viz/service/display_embedder/software_output_device_ozone.cc
++++ w/components/viz/service/display_embedder/software_output_device_ozone.cc
+@@ -26,10 +26,15 @@ SoftwareOutputDeviceOzone::~SoftwareOutputDeviceOzone() = default;
+ 
+ void SoftwareOutputDeviceOzone::Resize(const gfx::Size& viewport_pixel_size,
+                                        float scale_factor) {
+-  if (viewport_pixel_size_ == viewport_pixel_size)
++  // navegador: numa janela lado a lado ou maximizada, o compositor pode
++  // mudar a escala sem mudar o número de pixels do buffer.
++  if (viewport_pixel_size_ == viewport_pixel_size &&
++      viewport_scale_ == scale_factor) {
+     return;
++  }
+ 
+   viewport_pixel_size_ = viewport_pixel_size;
++  viewport_scale_ = scale_factor;
+ 
+   surface_ozone_->ResizeCanvas(viewport_pixel_size_, scale_factor);
+ }
+diff --git i/components/viz/service/display_embedder/software_output_device_ozone.h w/components/viz/service/display_embedder/software_output_device_ozone.h
+index 743e3bbc04..a79a708e48 100644
+--- i/components/viz/service/display_embedder/software_output_device_ozone.h
++++ w/components/viz/service/display_embedder/software_output_device_ozone.h
+@@ -49,6 +49,7 @@ class VIZ_SERVICE_EXPORT SoftwareOutputDeviceOzone
+   std::unique_ptr<ui::PlatformWindowSurface> platform_window_surface_;
+ 
+   std::unique_ptr<ui::SurfaceOzoneCanvas> surface_ozone_;
++  float viewport_scale_ = 1.f;
+ };
+ 
+ }  // namespace viz
+diff --git i/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc w/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
+index 351295e157..978e03ac21 100644
+--- i/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
++++ w/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
+@@ -271,8 +271,11 @@ SkCanvas* WaylandCanvasSurface::GetCanvas() {
+ 
+ void WaylandCanvasSurface::ResizeCanvas(const gfx::Size& viewport_size,
+                                         float scale) {
+-  if (size_ == viewport_size)
++  // navegador: CommitBuffer precisa da escala atual mesmo se o tamanho
++  // em pixels não mudou, senão o viewport mantém o tamanho lógico antigo.
++  if (size_ == viewport_size && viewport_scale_ == scale) {
+     return;
++  }
+   // First clear submitted frame, which will execute the pending swap ack
+   // callback and only then clear unsubmitted ones. This helps to preserve order
+   // of swap ack callbacks.

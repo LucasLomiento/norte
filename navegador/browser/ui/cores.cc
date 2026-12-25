@@ -7,6 +7,7 @@
 #include "build/build_config.h"
 
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "navegador/browser/ui/matiz.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/color/color_id.h"
@@ -111,6 +112,27 @@ constexpr Paleta kEscuro = {
     .destaque = noite::kAcentoMarca,
 };
 
+// As barras de rolagem, das páginas e dos nossos painéis. As do Chromium são
+// quase brancas no escuro, o traço mais forte da tela. Opacas: passam por
+// cima do que o site puser ali.
+void PintarRolagem(ui::ColorMixer& mixer,
+                   SkColor parada,
+                   SkColor tocada,
+                   SkColor trilho) {
+  mixer[ui::kColorOverlayScrollbarFill] = {parada};
+  mixer[ui::kColorOverlayScrollbarFillHovered] = {tocada};
+  mixer[ui::kColorOverlayScrollbarStroke] = {SK_ColorTRANSPARENT};
+  mixer[ui::kColorOverlayScrollbarStrokeHovered] = {SK_ColorTRANSPARENT};
+  mixer[ui::kColorWebNativeControlScrollbarThumb] = {parada};
+  mixer[ui::kColorWebNativeControlScrollbarThumbHovered] = {tocada};
+  mixer[ui::kColorWebNativeControlScrollbarThumbPressed] = {tocada};
+  mixer[ui::kColorWebNativeControlScrollbarArrowForeground] = {parada};
+  mixer[ui::kColorWebNativeControlScrollbarArrowForegroundHovered] = {tocada};
+  mixer[ui::kColorWebNativeControlScrollbarArrowForegroundPressed] = {tocada};
+  mixer[ui::kColorWebNativeControlScrollbarTrack] = {trilho};
+  mixer[ui::kColorWebNativeControlScrollbarCorner] = {trilho};
+}
+
 // O resto da interface do Chromium (menus, balões, diálogos, páginas
 // internas como chrome://settings) sai das cores "de sistema" do Material;
 // recalculadas aqui, no fim, todas as que dependem delas mudam junto.
@@ -210,6 +232,13 @@ void PintarSistemaEscuro(ui::ColorMixer& mixer) {
   mixer[ui::kColorToastBackgroundProminent] = {kSobre};
   mixer[ui::kColorToastForeground] = {kTexto};
   mixer[ui::kColorToastButton] = {kAcentoTexto};
+  // Dica do mouse no mesmo cinza elevado (a borda sai do tooltip_view_aura).
+  mixer[ui::kColorTooltipBackground] = {kSobre};
+  mixer[ui::kColorTooltipForeground] = {kTexto};
+
+  PintarRolagem(mixer, /*parada=*/SkColorSetRGB(0x5A, 0x5A, 0x60),
+                /*tocada=*/SkColorSetRGB(0x86, 0x86, 0x8E),
+                /*trilho=*/kElevado);
 }
 
 // O texto num tom apagado (60% sobre o fundo), clareado ou escurecido até
@@ -322,6 +351,51 @@ void PintarSistemaClaro(ui::ColorMixer& mixer) {
   mixer[ui::kColorToggleButtonThumbOff] = {kTexto3};
   mixer[ui::kColorSliderTrack] = {kControle};
   mixer[ui::kColorAppMenuProfileRowBackground] = {kBranco};
+
+  // Avisos rápidos e dica do mouse em grafite também no claro: são peças
+  // pequenas soltas em cima da página, e brancas sumiam numa página branca. O
+  // Material semeava os avisos com a cor do espaço.
+  mixer[ui::kColorToastBackground] = {kTexto};
+  mixer[ui::kColorToastBackgroundProminent] = {kTexto};
+  mixer[ui::kColorToastForeground] = {kElevado};
+  mixer[ui::kColorToastButton] = {noite::kAcentoTexto};
+  mixer[ui::kColorTooltipBackground] = {kTexto};
+  mixer[ui::kColorTooltipForeground] = {kElevado};
+
+  PintarRolagem(mixer, /*parada=*/SkColorSetRGB(0xBC, 0xBC, 0xC2),
+                /*tocada=*/SkColorSetRGB(0x8E, 0x8E, 0x96),
+                /*trilho=*/kElevado);
+}
+
+// O que fica dentro da barra (ícone do site, chip de permissão, botão aceso)
+// no tom do texto dela, seja a barra da cor do site (Barra::Pintar) ou a
+// neutra da paleta (tela dividida, opção desligada): só com o ajuste da
+// primeira, dividir a tela trazia de volta o azul e a bolinha do Chromium.
+void PintarDentroDaBarra(ui::ColorMixer& mixer, SkColor texto, SkColor barra) {
+  // O anel do endereço com o foco. No contraste normal ninguém mais usa a cor.
+  mixer[kColorLocationBarBorder] = {SkColorSetA(texto, 0x66)};
+  // Botão de dividir aceso (aba dividida) no tom do texto, não azul.
+  mixer[kColorToolbarActionItemEngaged] = {texto};
+
+  // Ícone do site sem a bolinha de fundo do Chromium (no Dia é só o ícone).
+  mixer[kColorOmniboxIconBackground] = {SK_ColorTRANSPARENT};
+  mixer[kColorOmniboxIconForeground] = {texto};
+  mixer[kColorOmniboxIconHover] = {SkColorSetA(texto, 0x1A)};
+  mixer[kColorOmniboxIconPressed] = {SkColorSetA(texto, 0x29)};
+
+  // Pedido de permissão: uma pílula um degrau acima da barra, com o texto
+  // dela. O padrão era a superfície do tema com texto azul: num site branco
+  // com o sistema escuro, 2,49:1. Em uso (câmera ligada) e barrado pelo
+  // sistema ficam no azul e no vermelho do tema, que ali são o recado.
+  const SkColor chip =
+      color_utils::GetResultingPaintColor(SkColorSetA(texto, 0x14), barra);
+  mixer[kColorOmniboxChipBackground] = {chip};
+  mixer[kColorOmniboxChipForegroundNormalVisibility] = {texto};
+  mixer[kColorOmniboxChipForegroundLowVisibility] = {texto};
+  mixer[kColorOmniboxChipBlockedActivityIndicatorBackground] = {chip};
+  mixer[kColorOmniboxChipBlockedActivityIndicatorForeground] = {texto};
+  mixer[kColorOmniboxChipInkDropHover] = {SkColorSetA(texto, 0x14)};
+  mixer[kColorOmniboxChipInkDropRipple] = {SkColorSetA(texto, 0x24)};
 }
 
 // Cor da página na barra de navegação, com texto e ícones no contraste.
@@ -345,7 +419,9 @@ class Barra : public ui::ColorProviderKey::InitializerSupplier {
         color_utils::BlendTowardMaxContrast(cor_, 0x16)};
     mixer[kColorToolbarText] = {texto};
     mixer[kColorOmniboxText] = {texto};
-    // O tom apagado do "domínio / título" com pelo menos 3:1 sobre a cor do
+    // O endereço selecionado também: o do tema sumia num site do outro tom.
+    mixer[kColorOmniboxSelectionForeground] = {texto};
+    // O tom apagado do caminho da URL com pelo menos 3:1 sobre a cor do
     // site (0x99 fixo dava 2,84:1 no vermelho). Mais que isso, nas cores
     // médias os dois tons quase se igualam.
     mixer[kColorOmniboxTextDimmed] = {Apagado(texto, cor_, 3.0f)};
@@ -358,16 +434,8 @@ class Barra : public ui::ColorProviderKey::InitializerSupplier {
     // translúcido, invisível na barra clara.
     mixer[kColorToolbarInkDropHover] = {SkColorSetA(texto, 0x14)};
     mixer[kColorToolbarInkDropRipple] = {SkColorSetA(texto, 0x24)};
-    // Botão de dividir aceso (aba dividida) no tom do texto, não azul.
-    mixer[kColorToolbarActionItemEngaged] = {texto};
     mixer[kColorToolbarContentAreaSeparator] = {SkColorSetA(texto, 0x1A)};
-
-    // Ícone do site sem a bolinha de fundo do Chromium (no Dia é só o
-    // ícone).
-    mixer[kColorOmniboxIconBackground] = {SK_ColorTRANSPARENT};
-    mixer[kColorOmniboxIconForeground] = {texto};
-    mixer[kColorOmniboxIconHover] = {SkColorSetA(texto, 0x1A)};
-    mixer[kColorOmniboxIconPressed] = {SkColorSetA(texto, 0x29)};
+    PintarDentroDaBarra(mixer, texto, cor_);
     mixer[kColorOmniboxActionIcon] = {SkColorSetA(texto, 0xB3)};
     mixer[kColorOmniboxActionIconHover] = {SkColorSetA(texto, 0x1A)};
 
@@ -455,8 +523,11 @@ void AddColorMixer(ui::ColorProvider* provider,
   // fundo; sem escolha, fica neutro. Com o vidro, translúcida.
   const bool escuro = key.color_mode == ui::ColorProviderKey::ColorMode::kDark;
   SkColor fundo = p.fundo;
+  // Só com cor de verdade: 14% do preto do "Casa" no fundo claro dava
+  // #D1D1D1, um cinza de janela desativada ao lado do branco da página.
   if (key.user_color &&
-      key.user_color_source == ui::ColorProviderKey::UserColorSource::kAccent) {
+      key.user_color_source == ui::ColorProviderKey::UserColorSource::kAccent &&
+      matiz::Tem(*key.user_color)) {
     // Bem de leve: no escuro, o grafite com muita cor do espaço ficava
     // pesado (o Resenha só tinge com o acento em fio, ícone ou barra).
     fundo = color_utils::AlphaBlend(*key.user_color, p.fundo,
@@ -482,6 +553,7 @@ void AddColorMixer(ui::ColorProvider* provider,
   mixer[kColorLocationBarBackground] = {p.endereco};
   mixer[kColorLocationBarBackgroundHovered] = {p.endereco_hover};
   mixer[kColorOmniboxText] = {p.texto};
+  PintarDentroDaBarra(mixer, p.texto, p.barra);
 
   // Abas da lateral.
   mixer[kColorTabBackgroundActiveFrameActive] = {p.aba_ativa};
@@ -497,6 +569,12 @@ void AddColorMixer(ui::ColorProvider* provider,
   mixer[kColorTabForegroundActiveFrameInactive] = {p.texto};
   mixer[kColorTabForegroundInactiveFrameActive] = {p.texto_inativo};
   mixer[kColorTabForegroundInactiveFrameInactive] = {p.texto_inativo};
+  // Endereço do link no canto de baixo: herdava o fundo da aba inativa, que
+  // aqui é transparente, e o texto se misturava com o da página.
+  mixer[kColorStatusBubbleBackgroundFrameActive] = {ui::kColorBubbleBackground};
+  mixer[kColorStatusBubbleBackgroundFrameInactive] = {
+      ui::kColorBubbleBackground};
+  mixer[kColorStatusBubbleShadow] = {SkColorSetA(p.texto, 0x1E)};
   mixer[kColorTabDividerFrameActive] = {p.divisor};
   mixer[kColorTabDividerFrameInactive] = {p.divisor};
   mixer[kColorVerticalTabStripShadow] = {SK_ColorTRANSPARENT};
@@ -529,8 +607,12 @@ void AddColorMixer(ui::ColorProvider* provider,
     // grafite, sem o cinza do Google.
     mixer[kColorTabHoverCardBackground] = {noite::kSobre};
     mixer[kColorTabHoverCardForeground] = {noite::kTexto4};
-    // Cor do espaço na moldura, mais discreta (grafite sujo de cor fica
-    // pesado).
+    // Páginas internas (histórico, downloads, extensões) no mesmo painel da
+    // nova aba, e o item selecionado no azul de texto: o de preenchimento
+    // dava 3,85:1.
+    mixer[kColorWebuiPageBackground] = {noite::kPainel};
+    mixer[kColorNavMenuItemSelected] = {noite::kAcentoTexto};
+    mixer[kColorTabNavItemSelected] = {noite::kAcentoTexto};
   } else {
     PintarSistemaClaro(mixer);
     mixer[ui::kColorLinkForegroundDefault] = {dia::kAcentoEscuro};
@@ -543,12 +625,17 @@ void AddColorMixer(ui::ColorProvider* provider,
     mixer[ui::kColorDialogBackground] = {dia::kBranco};
     mixer[kColorTabHoverCardBackground] = {dia::kElevado};
     mixer[kColorTabHoverCardForeground] = {dia::kControle};
+    mixer[kColorNavMenuItemSelected] = {dia::kAcentoEscuro};
+    mixer[kColorTabNavItemSelected] = {dia::kAcentoEscuro};
   }
   // Caixa de seleção marcada das páginas internas (Limpar dados, por
   // exemplo) no azul, como o interruptor ligado. No padrão ela tem a cor do
   // botão de texto, que aqui é a do texto (clara no escuro), e o visto branco
   // sumia nela.
   mixer[ui::kColorCheckboxForegroundChecked] = {ui::kColorSysPrimary};
+  // Rodapé dos balões e do cartão da aba com o fundo do próprio balão, sem a
+  // faixa colada embaixo.
+  mixer[ui::kColorBubbleFooterBackground] = {ui::kColorBubbleBackground};
 
   if (barra) {
     barra->Pintar(mixer);

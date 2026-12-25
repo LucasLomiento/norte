@@ -33,9 +33,17 @@ namespace navegador::espacos {
 
 // [{ "id", "nome", "icone", "cor", "container" }], na ordem da faixa.
 inline constexpr char kListaPref[] = "navegador.espacos.lista";
-// { "<token do grupo de abas>": "<id do espaço>" }. O token do grupo se
-// mantém quando a sessão é restaurada.
+// { "<token do grupo de abas>": "<id do espaço>" }. O token se mantém no
+// Ctrl+Shift+T e na janela reaberta; a sessão restaurada (reinício) dá ids
+// novos aos grupos, e eles voltam pros espaços pelo título (o da pessoa pelo
+// nome, o temporário pelo Espaco::titulo_do_grupo).
 inline constexpr char kGruposPref[] = "navegador.espacos.grupos";
+// Títulos de grupo (sem o andamento) dos últimos espaços do Claude que
+// fecharam, os mais novos no fim (no máximo 10). A sessão gravada pode ainda
+// ter o grupo (o Norte saiu ou caiu logo depois de a aba fechar) e ele volta
+// com id novo: com o título aqui, volta como espaço do Claude, não da pessoa.
+inline constexpr char kTemporariosFechadosPref[] =
+    "navegador.espacos.temporarios_fechados";
 // Último espaço usado: janela nova (ou aba solta) vai pra ele.
 inline constexpr char kAtivoPref[] = "navegador.espacos.ativo";
 // { "<ação>": "Ctrl+Alt+Right" }: só os atalhos trocados pela pessoa
@@ -98,6 +106,20 @@ inline constexpr char kPreviaPref[] = "navegador.previa.shift_clique";
 // próprio Chromium; ver navegador/browser/ui/inicio.h).
 inline constexpr char kInicioHoraPref[] = "navegador.inicio.hora";
 inline constexpr char kInicioDataPref[] = "navegador.inicio.data";
+// "Continuar": as abas fechadas há pouco, embaixo da data; e a contagem do
+// que o bloqueador barrou, no pé.
+inline constexpr char kInicioContinuarPref[] = "navegador.inicio.continuar";
+inline constexpr char kInicioContagemPref[] = "navegador.inicio.contagem";
+// Quantos anúncios e rastreadores o bloqueador barrou neste perfil (só fica
+// neste computador; a janela anônima não conta).
+inline constexpr char kBarradosPref[] = "navegador.bloqueador.barrados";
+// Ctrl+Tab anda pelas abas do espaço por ordem de uso, num cartão com as
+// miniaturas (navegador/browser/ui/alternador.h); desligado, pela ordem da
+// lista, como o Chromium.
+inline constexpr char kAlternadorPref[] = "navegador.abas.alternador";
+// O que a pessoa apagou de cada site com "Apagar elementos deste site…"
+// (navegador/browser/ui/apagador.h): {site: [seletor CSS, ...]}.
+inline constexpr char kApagadosPref[] = "navegador.estilos.apagados";
 // Memória (navegador/browser/memoria/memoria.h): guardar o texto das páginas
 // lidas; por quantos dias (0 = sempre); e-mail e conversas (Gmail, WhatsApp,
 // Slack...) também; e o que fica de fora: sites (hosts, valem os subdomínios)
@@ -125,6 +147,11 @@ struct Espaco {
   // Sites cujos links vindos de outros apps abrem neste espaço, como o
   // escreveram ("github.com, figma.com"; ver rotas.h).
   std::string sites;
+  // Só no temporário: o título que a extensão deu ao grupo, sem o andamento
+  // do Claude (⌛ 🔔 ✅). A sessão restaurada volta com grupos de id novo, e
+  // é por ele que o grupo reencontra o espaço (o título do grupo é da
+  // extensão, não o nome do espaço).
+  std::string titulo_do_grupo;
 };
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
@@ -143,6 +170,14 @@ void Atualizar(Profile* profile, const Espaco& espaco);
 // sobrar um da pessoa).
 bool PodeRemover(Profile* profile, std::string_view id);
 void Remover(Profile* profile, std::string_view id);
+// kTemporariosFechadosPref: guarda um título; tira (e diz se estava).
+void LembrarTemporarioFechado(Profile* profile, const std::string& titulo);
+bool EsquecerTemporarioFechado(Profile* profile, const std::string& titulo);
+// Os espaços que uma janela mostra: os da pessoa e os temporários (o do
+// Claude) que têm grupo nela. `grupos`: os grupos de abas da janela
+// (TabGroupId::ToString()). O temporário é só da janela em que nasceu.
+std::vector<Espaco> DaJanela(Profile* profile,
+                             const std::vector<std::string>& grupos);
 // Muda de posição na faixa (índice na lista nova).
 void Mover(Profile* profile, std::string_view id, size_t posicao);
 

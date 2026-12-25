@@ -1,8 +1,8 @@
 diff --git i/base/check.cc w/base/check.cc
-index a91851e30e..cf7782c7b8 100644
+index f935dbad04..cdae54d0c6 100644
 --- i/base/check.cc
 +++ w/base/check.cc
-@@ -56,7 +56,14 @@ constexpr char kCheckFailureMessageSeparator[] =
+@@ -60,7 +60,14 @@ constexpr char kCheckFailureMessageSeparator[] =
      ;
  
  LogSeverity GetDumpSeverity() {
@@ -19,10 +19,10 @@ index a91851e30e..cf7782c7b8 100644
  #else
    // Crash outside official builds (outside user-facing builds) to detect
 diff --git i/build/config/compiler/BUILD.gn w/build/config/compiler/BUILD.gn
-index c267546ebd..c6e34022a5 100644
+index 8c3aaebd9c..6cb679e9de 100644
 --- i/build/config/compiler/BUILD.gn
 +++ w/build/config/compiler/BUILD.gn
-@@ -1129,6 +1129,15 @@ config("linker") {
+@@ -1127,6 +1127,15 @@ config("linker") {
      }
    }
  

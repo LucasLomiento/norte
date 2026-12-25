@@ -1,17 +1,144 @@
+diff --git i/chrome/browser/resources/tab_search/split_view/app.css w/chrome/browser/resources/tab_search/split_view/app.css
+index 78eaf15354..bfebf81764 100644
+--- i/chrome/browser/resources/tab_search/split_view/app.css
++++ w/chrome/browser/resources/tab_search/split_view/app.css
+@@ -41,10 +41,10 @@ picture {
+ .title {
+   align-self: center;
+   text-align: center;
+-  color: var(--cr-primary-text-color);
+-  font-size: 16px;
++  color: var(--cr-secondary-text-color);
++  font-size: 14px;
+   font-weight: 500;
+-  line-height: 24px;
++  line-height: 20px;
+   margin: 0 16px;
+ }
+ 
+@@ -61,11 +61,26 @@ picture {
+ .tab-list:not([hidden]) {
+   display: flex;
+   max-height: calc(100% - 92px - 4 * 16px);
+-  background: var(--color-tab-search-background);
+-  border-radius: 16px;
+-  margin: 16px auto;
+-  width: calc(min(100% - 2*16px, 394px));
+-  padding: 16px 0;
++  /* navegador: a lista solta no fundo da página, sem caixa. */
++  margin: 8px auto 16px;
++  width: calc(min(100% - 2*16px, 440px));
++}
++
++/* navegador: linhas baixas e arredondadas, no tom da Paleta. Quem manda na
++   altura é o item-size do app.html.ts. */
++tab-search-item {
++  --color-list-item-url-favicon-background: transparent;
++  --mwb-background-color: transparent;
++  --mwb-item-height: 52px;
++  --mwb-list-item-horizontal-margin: 10px;
++  --mwb-list-item-hover-background-color: var(--color-sys-state-hover-on-subtle);
++  /* A escolhida (a do Enter) um degrau acima da que está sob o ponteiro. */
++  --mwb-list-item-selected-background-color:
++      var(--color-sys-state-ripple-neutral-on-subtle);
++  --mwb-primary-text-font-size: 14px;
++  --tab-search-item-icon-margin: 8px;
++  border-radius: 10px;
++  margin-inline: 4px;
+ }
+ 
+ .scroller {
+@@ -77,10 +92,17 @@ picture {
+   scrollbar-gutter: stable;
+ }
+ 
++/* navegador: fina e sem trilho, como as das páginas do Norte. */
+ .scroller::-webkit-scrollbar {
+-  width: 8px;
++  width: 12px;
++}
++
++.scroller::-webkit-scrollbar-track {
++  background: transparent;
+ }
+ 
+ .scroller::-webkit-scrollbar-thumb {
++  background-clip: content-box;
++  border: 4px solid transparent;
+   border-radius: 8px;
+ }
+diff --git i/chrome/browser/resources/tab_search/split_view/app.html.ts w/chrome/browser/resources/tab_search/split_view/app.html.ts
+index 67c775a606..2ba45a518d 100644
+--- i/chrome/browser/resources/tab_search/split_view/app.html.ts
++++ w/chrome/browser/resources/tab_search/split_view/app.html.ts
+@@ -23,15 +23,16 @@ export function getHtml(this: SplitNewTabPageAppElement) {
+       manual-mode>
+     $i18n{splitViewCloseButtonAriaLabel}
+   </cr-tooltip>
++  <div class="title">$i18n{splitViewTitle}</div>
+ </div>
+ <div class="tab-list" ?hidden="${this.allEligibleTabs_.length === 0}">
+   <selectable-lazy-list id="splitTabsList" class="scroller"
+-      .items="${this.allEligibleTabs_}" item-size="66"
++      .items="${this.allEligibleTabs_}" item-size="52"
+       max-height="${this.minViewportHeight_}" role="listbox"
+       .template="${(item: TabData, index: number) =>
+       html`
+         <tab-search-item class="mwb-list-item selectable" hide-close-button
+-            hide-timestamp size="large" .data="${item}" data-index="${index}"
++            hide-timestamp size="medium" .data="${item}" data-index="${index}"
+             @click="${this.onTabClick_}" @focus="${this.onTabFocus_}"
+             @focusout="${this.onTabFocusout_}" @keydown="${this.onTabKeydown_}"
+             role="option" aria-label="${ariaLabel(item)}" tabindex="0">
 diff --git i/chrome/browser/sessions/session_restore.cc w/chrome/browser/sessions/session_restore.cc
-index ea1990e8cd..6e4b537c1a 100644
+index 88f54cfd36..9dedf506dd 100644
 --- i/chrome/browser/sessions/session_restore.cc
 +++ w/chrome/browser/sessions/session_restore.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "chrome/browser/sessions/session_restore.h"
  
 +#include "navegador/browser/divisao/arvore.h"
++#include "navegador/browser/ui/rotas.h"
 +
  #include <stddef.h>
  
  #include <algorithm>
-@@ -1131,7 +1133,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+@@ -984,7 +987,8 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+ 
+       // 8. Restore the focused tab group for the window if one was previously
+       //    focused.
+-      RestoreFocusedTabGroup(browser, new_group_ids);
++      RestoreFocusedTabGroup(browser, *window, initial_tab_count,
++                             new_group_ids);
+ 
+       // 9. Notify SessionService of restored tabs, so they can be saved to the
+       //    current session.
+@@ -1113,8 +1117,13 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+           (initial_tab_count == 0) && (i == selected_tab_index);
+ 
+       // Convert the last active time because WebContents needs a TimeTicks.
++      // navegador: a aba que ninguém viu não tem hora na sessão, e a página
++      // ficava com a de agora: no Ctrl+Tab ela passava na frente das usadas.
++      const base::Time usada_em = tab.last_active_time.is_null()
++                                      ? base::Time::UnixEpoch()
++                                      : tab.last_active_time;
+       const base::TimeTicks last_active_time_ticks =
+-          now_ticks - (now - tab.last_active_time);
++          now_ticks - (now - usada_em);
+ 
+       // If the browser already has tabs, we want to restore the new ones after
+       // the existing ones. E.g. this happens in Win8 Metro where we merge
+@@ -1122,7 +1131,7 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+       int tab_index = i + initial_tab_count;
+       RestoreTab(tab, browser, is_active_browser, restored_tabs, new_group_ids,
+                  &tabs_by_split_id, tab_index, is_selected_tab,
+-                 last_active_time_ticks, tab.last_active_time,
++                 last_active_time_ticks, usada_em,
+                  did_show_browser);
+     }
+ 
+@@ -1137,7 +1146,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
  
        // The number of supported split tabs is 2. Do not attempt to restore
        // more than this to future proof it.
@@ -22,7 +149,7 @@ index ea1990e8cd..6e4b537c1a 100644
          browser->GetTabStripModel()->RestoreSplit(
              split_id, tab_index_list, split_tabs::SplitTabVisualData());
        }
-@@ -1234,12 +1238,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+@@ -1260,17 +1271,16 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
        }
  
        CHECK(browser->GetTabStripModel()->GetSplitData(session_split_tab->id_));
@@ -38,11 +165,137 @@ index ea1990e8cd..6e4b537c1a 100644
      }
    }
  
+   void RestoreFocusedTabGroup(
+       BrowserWindowInterface* browser,
++      const sessions::SessionWindow& window,
++      int initial_tab_count,
+       const base::flat_map<tab_groups::TabGroupId, tab_groups::TabGroupId>&
+           new_group_ids) {
+     if (!base::FeatureList::IsEnabled(features::kTabGroupsFocusing) ||
+@@ -1279,6 +1289,18 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+     }
+     std::optional<tab_groups::TabGroupId> initial_group =
+         BrowserInitState::From(browser)->initial_focused_tab_group_id();
++    // navegador: a janela reaproveitada (a do aviso de queda) não nasceu com o
++    // grupo em foco. Sem isto ela ficava no espaço em que abriu, com uma "Nova
++    // aba" a mais. Já com uma página aberta nela, a pessoa fica onde está.
++    if (!initial_group.has_value() && initial_tab_count == 0) {
++      if (const auto it = window.extra_data.find(
++              tabs::TabStripModelSelectionState::kFocusedTabGroupIdKey);
++          it != window.extra_data.end()) {
++        if (const auto token = base::Token::FromString(it->second)) {
++          initial_group = tab_groups::TabGroupId::FromRawToken(*token);
++        }
++      }
++    }
+     if (!initial_group.has_value()) {
+       return;
+     }
+@@ -1329,31 +1351,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+       browser->GetTabStripModel()->ChangeTabGroupVisuals(
+           new_tab_group_id, session_tab_group->visual_data);
+ 
+-      ProcessSavedGroup(browser->GetProfile(), new_tab_group_id,
+-                        session_tab_group->saved_guid);
+-    }
+-  }
+-
+-  void ProcessSavedGroup(Profile* profile,
+-                         const tab_groups::LocalTabGroupID& local_id,
+-                         std::optional<std::string> sync_id) {
+-    tab_groups::TabGroupSyncService* service =
+-        tab_groups::TabGroupSyncServiceFactory::GetForProfile(profile);
+-    if (!service) {
+-      return;
+-    }
+-
+-    if (sync_id) {
+-      const base::Uuid& sync_guid = base::Uuid::ParseLowercase(sync_id.value());
+-      service->ConnectLocalTabGroup(
+-          sync_guid, local_id,
+-          tab_groups::OpeningSource::kConnectOnSessionRestore);
+-    } else {
+-      // Default save any groups that are not saved yet. This happens when
+-      // a user goes from V1 of SavedTabGroups to V2 through an update.
+-      service->SaveGroup(
+-          tab_groups::SavedTabGroupUtils::CreateSavedTabGroupFromLocalId(
+-              local_id));
++      // navegador: sem ligar o grupo ao salvo (nem salvar): os espaços não usam
++      // grupos salvos (grupos_salvos.h). A ligação esperava o serviço carregar
++      // e então fechava as abas a mais do grupo: a do link que abriu o Norte.
+     }
+   }
+ 
+@@ -1486,7 +1486,16 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+         normal_startup_tabs.push_back(startup_tab);
+       }
+     }
+-    if (last_normal_browser && !normal_startup_tabs.empty()) {
++    // navegador: os links de fora abrem no espaço deles (rotas.h). Depois: os
++    // grupos que acabaram de voltar ainda vão ser ligados aos espaços.
++    std::vector<GURL> navegador_enderecos;
++    for (const StartupTab& startup_tab : normal_startup_tabs) {
++      navegador_enderecos.push_back(startup_tab.url);
++    }
++    if (last_normal_browser && !normal_startup_tabs.empty() &&
++        !navegador::rotas::AbrirNoEspacoDepois(
++            last_normal_browser, *base::CommandLine::ForCurrentProcess(),
++            navegador_enderecos)) {
+       AppendURLsToBrowser(last_normal_browser, normal_startup_tabs);
+     }
+     if (!startup_tabs_from_last_and_urls_pref.empty()) {
 diff --git i/chrome/browser/ui/browser_commands.cc w/chrome/browser/ui/browser_commands.cc
-index 224dc66bf6..66a4ef15fb 100644
+index 99a8ccd83b..bf98ba41b1 100644
 --- i/chrome/browser/ui/browser_commands.cc
 +++ w/chrome/browser/ui/browser_commands.cc
-@@ -1465,9 +1465,22 @@ void CloseTab(BrowserWindowInterface* browser) {
+@@ -113,6 +113,7 @@
+ #include "chrome/browser/ui/status_bubble.h"
+ #include "chrome/browser/ui/tab_contents/core_tab_helper.h"
+ #include "chrome/browser/ui/tab_dialogs.h"
++#include "chrome/browser/ui/tab_ui_helper.h"  // navegador
+ #include "chrome/browser/ui/tabs/back_to_opener/back_to_opener_controller.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/new_tab_grouping_user_data.h"
+@@ -545,12 +546,23 @@ BrowserWindowInterface* CreateNewBrowser(BrowserWindowInterface* browser,
+       waap::NewWindowCreationSource::kMoveTabsToNewWindow);
+ }
+ 
++bool IsTabSelectable(
++    TabStripModel* model,
++    tabs::TabInterface* tab,
++    const std::optional<tab_groups::TabGroupId>& focused_group);
++
+ tabs::TabInterface* GetMruTab(BrowserWindowInterface* browser) {
+   tabs::TabInterface* mru_tab = nullptr;
+-  base::Time max_time = base::Time::Min();
++  // navegador: a que nunca foi vista fica depois das usadas (a hora dela é a de
++  // quando nasceu).
++  std::pair<bool, base::Time> max_time(false, base::Time::Min());
+ 
+-  for (tabs::TabInterface* tab : *browser->GetTabStripModel()) {
+-    if (tab->IsActivated()) {
++  // navegador: só as abas do espaço à vista.
++  TabStripModel* const model = browser->GetTabStripModel();
++  const std::optional<tab_groups::TabGroupId> focused_group =
++      model->GetFocusedGroup();
++  for (tabs::TabInterface* tab : *model) {
++    if (tab->IsActivated() || !IsTabSelectable(model, tab, focused_group)) {
+       continue;
+     }
+     auto* lifecycle_unit =
+@@ -559,7 +571,10 @@ tabs::TabInterface* GetMruTab(BrowserWindowInterface* browser) {
+     if (!lifecycle_unit) {
+       continue;
+     }
+-    base::Time last_active = lifecycle_unit->GetLastFocusedTime();
++    const TabUIHelper* const ajudante = TabUIHelper::From(tab);
++    const std::pair<bool, base::Time> last_active(
++        !ajudante || !ajudante->NuncaVista(),
++        lifecycle_unit->GetLastFocusedTime());
+     if (last_active > max_time) {
+       max_time = last_active;
+       mru_tab = tab;
+@@ -1468,9 +1483,22 @@ void CloseTab(BrowserWindowInterface* browser) {
    // If the selection model consists of only the indices of a single split tab,
    // decide if just the active tab in the split is closed instead of all tabs in
    // the split.
@@ -68,7 +321,7 @@ index 224dc66bf6..66a4ef15fb 100644
  
    if (only_active_split_tab_selected) {
      RecordTabCloseCount(1);
-@@ -1754,6 +1767,12 @@ void DuplicateSplit(BrowserWindowInterface* browser,
+@@ -1759,6 +1787,12 @@ void DuplicateSplit(BrowserWindowInterface* browser,
    duplicated_tab_indices.erase(std::find(duplicated_tab_indices.begin(),
                                           duplicated_tab_indices.end(),
                                           active_index));
@@ -81,6 +334,22 @@ index 224dc66bf6..66a4ef15fb 100644
    model->AddToNewSplit(duplicated_tab_indices,
                         split_tabs::SplitTabVisualData(
                             *(model->GetSplitData(split)->visual_data())),
+diff --git i/chrome/browser/ui/browser_live_tab_context.h w/chrome/browser/ui/browser_live_tab_context.h
+index 135eff5218..390290952c 100644
+--- i/chrome/browser/ui/browser_live_tab_context.h
++++ w/chrome/browser/ui/browser_live_tab_context.h
+@@ -113,6 +113,11 @@ class BrowserLiveTabContext : public sessions::LiveTabContext {
+       sessions::LiveTab* trailing_tab,
+       split_tabs::SplitTabId split_id,
+       const split_tabs::SplitTabVisualData& visual_data) override;
++  // navegador: a divisão de 3 e 4 abas.
++  void ReconstruirDivisao(
++      const std::vector<sessions::LiveTab*>& abas,
++      split_tabs::SplitTabId split_id,
++      const split_tabs::SplitTabVisualData& visual_data) override;
+   void CloseTab() override;
+ 
+   // see Browser::Create
 diff --git i/chrome/browser/ui/tabs/split_tab_metrics.cc w/chrome/browser/ui/tabs/split_tab_metrics.cc
 index d2d3a1db11..4d4e8b3817 100644
 --- i/chrome/browser/ui/tabs/split_tab_metrics.cc
@@ -105,8 +374,25 @@ index d2d3a1db11..4d4e8b3817 100644
  
    int64_t split_event_id = base::RandUint64();
  
+diff --git i/chrome/browser/ui/tabs/split_tab_mute_menu_model.cc w/chrome/browser/ui/tabs/split_tab_mute_menu_model.cc
+index a8c3646baf..004f68a27b 100644
+--- i/chrome/browser/ui/tabs/split_tab_mute_menu_model.cc
++++ w/chrome/browser/ui/tabs/split_tab_mute_menu_model.cc
+@@ -170,7 +170,11 @@ tabs::TabHandle SplitTabMuteMenuModel::GetTabForCommand(CommandId id) const {
+   }
+   const std::vector<tabs::TabInterface*> tabs_in_split =
+       tab_strip_model_->GetSplitData(split_id_)->ListTabs();
+-  CHECK_EQ(tabs_in_split.size(), 2U);
++  // Norte: a divisão pode ganhar outro painel com o menu aberto. Nesse
++  // caso os comandos de uma metade já não identificam a aba escolhida.
++  if (tabs_in_split.size() != 2u) {
++    return tabs::TabHandle::Null();
++  }
+   return tabs_in_split[id == CommandId::kToggleStartSiteMuted ? 0 : 1]
+       ->GetHandle();
+ }
 diff --git i/chrome/browser/ui/tabs/split_tab_swap_menu_model.cc w/chrome/browser/ui/tabs/split_tab_swap_menu_model.cc
-index 7b3307b785..1f81c71a31 100644
+index 228b78ac66..622afd83c1 100644
 --- i/chrome/browser/ui/tabs/split_tab_swap_menu_model.cc
 +++ w/chrome/browser/ui/tabs/split_tab_swap_menu_model.cc
 @@ -4,6 +4,9 @@
@@ -131,10 +417,10 @@ index 7b3307b785..1f81c71a31 100644
 +}  // namespace
 +
  SplitTabSwapMenuModel::SplitTabSwapMenuModel(TabStripModel* tab_strip_model,
-                                              int tab_index)
+                                              tabs::TabHandle context_tab)
      : ui::SimpleMenuModel(this),
        tab_strip_model_(tab_strip_model),
-       tab_index_(tab_index) {
+       context_tab_(context_tab) {
 +  // navegador: a aba entra na divisão como mais um painel (até 4); com 3 ou
 +  // 4 não há "a da esquerda/direita": fica no lugar da aba ativa.
 +  tabs::TabInterface* const ativa = tab_strip_model_->GetActiveTab();
@@ -162,7 +448,7 @@ index 7b3307b785..1f81c71a31 100644
    AddItem(static_cast<int>(CommandId::kSwapStartTab), std::u16string());
    AddItem(static_cast<int>(CommandId::kSwapEndTab), std::u16string());
  
-@@ -39,6 +73,10 @@ SplitTabSwapMenuModel::SplitTabSwapMenuModel(TabStripModel* tab_strip_model,
+@@ -47,6 +81,10 @@ SplitTabSwapMenuModel::SplitTabSwapMenuModel(TabStripModel* tab_strip_model,
  SplitTabSwapMenuModel::~SplitTabSwapMenuModel() = default;
  
  bool SplitTabSwapMenuModel::IsItemForCommandIdDynamic(int command_id) const {
@@ -173,7 +459,7 @@ index 7b3307b785..1f81c71a31 100644
    const CommandId id = static_cast<CommandId>(command_id);
    return id == CommandId::kSwapStartTab || id == CommandId::kSwapEndTab;
  }
-@@ -102,7 +140,23 @@ void SplitTabSwapMenuModel::ExecuteCommand(int command_id, int event_flags) {
+@@ -110,7 +148,23 @@ void SplitTabSwapMenuModel::ExecuteCommand(int command_id, int event_flags) {
    split_tabs::SplitTabData* const split_tab_data =
        tab_strip_model_->GetSplitData(*split_id);
    std::vector<tabs::TabInterface*> tabs_in_split = split_tab_data->ListTabs();
@@ -182,22 +468,22 @@ index 7b3307b785..1f81c71a31 100644
 +  // e a segunda).
 +  CHECK_GE(tabs_in_split.size(), 2U);
 +  if (command_id == kNavegadorJuntar || command_id == kNavegadorNoLugarDaAtiva) {
-+    if (!tab_strip_model_->ContainsIndex(tab_index_)) {
++    tabs::TabInterface* const aba = context_tab_.Get();
++    if (!aba || tab_strip_model_->GetIndexOfTab(aba) == TabStripModel::kNoTab) {
 +      return;
 +    }
-+    tabs::TabInterface* const aba = tab_strip_model_->GetTabAtIndex(tab_index_);
 +    if (command_id == kNavegadorJuntar) {
 +      navegador::divisao::Acrescentar(tab_strip_model_, aba, *split_id);
 +    } else if (!aba->IsSplit()) {
-+      tab_strip_model_->UpdateTabInSplit(tab_strip_model_->GetActiveTab(),
-+                                         tab_index_,
-+                                         TabStripModel::SplitUpdateType::kSwap);
++      tab_strip_model_->UpdateTabInSplit(
++          tab_strip_model_->GetActiveTab()->GetHandle(), context_tab_,
++          TabStripModel::SplitUpdateType::kSwap);
 +    }
 +    return;
 +  }
  
    if (id == CommandId::kSwapStartTab) {
-     tab_strip_model_->UpdateTabInSplit(tabs_in_split[0], tab_index_,
+     tab_strip_model_->UpdateTabInSplit(tabs_in_split[0]->GetHandle(),
 diff --git i/chrome/browser/ui/tabs/split_tab_util.cc w/chrome/browser/ui/tabs/split_tab_util.cc
 index 6382385b3f..c21c656a15 100644
 --- i/chrome/browser/ui/tabs/split_tab_util.cc
@@ -214,10 +500,10 @@ index 6382385b3f..c21c656a15 100644
    const int last_active_index =
        GetIndexOfLastActiveTab(tab_strip_model, split_id);
 diff --git i/chrome/browser/ui/tabs/tab_strip_model.h w/chrome/browser/ui/tabs/tab_strip_model.h
-index 8fae54e33d..f0f034bd67 100644
+index 773ec66181..936fddb283 100644
 --- i/chrome/browser/ui/tabs/tab_strip_model.h
 +++ w/chrome/browser/ui/tabs/tab_strip_model.h
-@@ -709,6 +709,20 @@ class TabStripModel {
+@@ -707,6 +707,20 @@ class TabStripModel {
    // maintain their group and pin properties.
    void RemoveSplit(split_tabs::SplitTabId split_id);
  
@@ -238,8 +524,8 @@ index 8fae54e33d..f0f034bd67 100644
    TabGroupModel* group_model() const { return group_model_.get(); }
  
    bool SupportsTabGroups() const { return group_model_.get() != nullptr; }
-@@ -1235,6 +1249,22 @@ class TabStripModel {
-                             int update_index,
+@@ -1283,6 +1297,22 @@ class TabStripModel {
+                             tabs::TabHandle update_tab,
                              SplitUpdateType update_type);
  
 +  // navegador: uma aba saiu (fechada, levada pra outra janela) de uma divisão
@@ -261,7 +547,7 @@ index 8fae54e33d..f0f034bd67 100644
    // Adds tabs to newly-allocated group id `new_group`. This group must be new
    // and have no tabs in it.
    void AddToNewGroupImpl(const std::vector<int>& indices,
-@@ -1501,6 +1531,9 @@ class TabStripModel {
+@@ -1570,6 +1600,9 @@ class TabStripModel {
    // methods that mutate state of `selection_model_` or `contents_data_`.
    bool reentrancy_guard_ = false;
  
@@ -287,7 +573,7 @@ index d4cf5067cc..e74973fd58 100644
      CHECK(mini_toolbar_.get());
      mini_toolbar_size = gfx::SizeF(mini_toolbar_->size());
 diff --git i/chrome/browser/ui/views/frame/contents_container_view.cc w/chrome/browser/ui/views/frame/contents_container_view.cc
-index 413b2f626d..9ef601725d 100644
+index a478082322..e593204ef1 100644
 --- i/chrome/browser/ui/views/frame/contents_container_view.cc
 +++ w/chrome/browser/ui/views/frame/contents_container_view.cc
 @@ -54,7 +54,9 @@
@@ -543,7 +829,7 @@ index e39f000c2a..bc5c858bcc 100644
    PrefChangeRegistrar pref_change_registrar_;
    bool is_drag_drop_pref_enabled_ = false;
 diff --git i/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc w/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
-index 7598ec5112..51c6428d3a 100644
+index f0eff4a57a..43113c63e7 100644
 --- i/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
 +++ w/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
 @@ -88,6 +88,29 @@ void MultiContentsViewDelegateImpl::ResizeWebContents(double start_ratio,
@@ -613,10 +899,10 @@ index e182430481..23d679b842 100644
    // with it and the active tab. If all URLs are blocked, then it will open
    // that.
 diff --git i/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc w/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
-index 3d3d583887..2cdd95ca33 100644
+index 48a702d094..8245cd5060 100644
 --- i/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
 +++ w/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
-@@ -161,7 +161,10 @@ void MultiContentsViewMiniToolbar::UpdateState(bool is_active,
+@@ -158,7 +158,10 @@ void MultiContentsViewMiniToolbar::UpdateState(bool is_active,
        ->SetInteriorMargin(is_active ? kActiveInteriorMargins
                                      : kInactiveInteriorMargins);
  
@@ -652,10 +938,10 @@ index 7ad0e2b5aa..6460f761ff 100644
 +             multi_contents_view->contents_container_views()[1];
  }
 diff --git i/chrome/browser/ui/views/tabs/common/split_tab_view.cc w/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-index cb89b66d9d..f2191deefc 100644
+index 43859808e0..103ceaaa35 100644
 --- i/chrome/browser/ui/views/tabs/common/split_tab_view.cc
 +++ w/chrome/browser/ui/views/tabs/common/split_tab_view.cc
-@@ -152,27 +152,26 @@ std::optional<BrowserRootView::DropIndex> SplitTabView::GetLinkDropIndex(
+@@ -160,27 +160,26 @@ std::optional<BrowserRootView::DropIndex> SplitTabView::GetLinkDropIndex(
      return std::nullopt;
    }
  
@@ -695,8 +981,8 @@ index cb89b66d9d..f2191deefc 100644
 +  return drag_handler.GetLinkDropIndexForNode(*mais_perto, std::nullopt);
  }
  
- double SplitTabView::GetHoverAnimationValue() const {
-@@ -270,6 +269,7 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
+ void SplitTabView::ShowHover(TabStyle::ShowHoverStyle style) {
+@@ -303,6 +302,7 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
    views::ProposedLayout layouts;
    const auto children = collection_node_ ? collection_node_->GetDirectChildren()
                                           : TabCollectionNode::ChildViews();
@@ -704,7 +990,7 @@ index cb89b66d9d..f2191deefc 100644
    if (children.empty()) {
      layouts.host_size = gfx::Size(0, 0);
      return layouts;
-@@ -280,7 +280,7 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
+@@ -313,7 +313,7 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
  
    // Layout children horizontally side-by-side in order.
    int x = 0;
@@ -713,7 +999,7 @@ index cb89b66d9d..f2191deefc 100644
    for (size_t i = 0; i < children.size(); ++i) {
      views::View* child = children[i];
      gfx::Rect bounds = gfx::Rect(child->GetPreferredSize());
-@@ -289,15 +289,15 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
+@@ -322,15 +322,15 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
  
      // Fill available width evenly if bounded.
      if (size_bounds.width().is_bounded()) {
@@ -737,7 +1023,7 @@ index cb89b66d9d..f2191deefc 100644
      if (i < children.size() - 1) {
        x += bounds.width() - tab_overlap;
      } else {
-@@ -313,12 +313,11 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
+@@ -346,12 +346,11 @@ views::ProposedLayout SplitTabView::CalculateHorizontalLayout(
  views::ProposedLayout SplitTabView::CalculateVerticalLayout(
      const views::SizeBounds& size_bounds) const {
    views::ProposedLayout layouts;
@@ -752,7 +1038,7 @@ index cb89b66d9d..f2191deefc 100644
      layouts.host_size = gfx::Size(0, 0);
      return layouts;
    }
-@@ -328,53 +327,65 @@ views::ProposedLayout SplitTabView::CalculateVerticalLayout(
+@@ -361,53 +360,65 @@ views::ProposedLayout SplitTabView::CalculateVerticalLayout(
            ? GetLayoutConstant(LayoutConstant::kVerticalTabPinnedBorderThickness)
            : 0;
  
@@ -855,40 +1141,91 @@ index cb89b66d9d..f2191deefc 100644
  }
  
 diff --git i/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc w/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
-index d2b935e0c8..d5675c1ae8 100644
+index d2b935e0c8..7d3b0fcb11 100644
 --- i/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
 +++ w/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
-@@ -7,6 +7,8 @@
+@@ -7,6 +7,7 @@
  #include "chrome/browser/glic/browser_ui/tab_underline_view.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
 +#include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
-+#include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
  #include "chrome/browser/ui/views/tabs/common/tab_view.h"
  #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
  #include "chrome/browser/ui/views/tabs/tab/alert_indicator_button.h"
-@@ -186,6 +188,16 @@ bool TabViewVerticalLayout::IsChildVisible(const views::View* child_view,
+@@ -14,6 +15,7 @@
+ #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_title.h"
+ #include "chrome/browser/ui/views/tabs/tab_style_views.h"
++#include "navegador/browser/ui/abas/abas.h"  // navegador
+ #include "ui/views/view_utils.h"
+ 
+ namespace {
+@@ -21,6 +23,17 @@ constexpr int kIconDesignWidth = 16;
+ constexpr int kTitleMinWidth = 10;
+ constexpr int kHorizontalInset = 8;
+ constexpr int kDefaultPadding = 4;
++
++// navegador: a aba de uma divisão de 3 ou 4 painéis fica estreita demais pro
++// nome (saíam duas ou três letras cortadas): abaixo disso, só o ícone, no
++// meio. O nome inteiro está no cartão do hover.
++constexpr int kLarguraComNome = 88;
++
++bool SoIcone(const views::View& aba, bool na_divisao, int largura) {
++  return na_divisao && largura < kLarguraComNome &&
++         views::IsViewClass<SplitTabView>(aba.parent()) &&
++         aba.parent()->children().size() > 2;
++}
+ }  // namespace
+ 
+ TabViewVerticalLayout::TabViewVerticalLayout() = default;
+@@ -60,8 +73,9 @@ views::ProposedLayout TabViewVerticalLayout::CalculateProposedLayout(
+ 
+   // If the tab is collapsed but animating with a wider width then we shouldn't
+   // center the contents.
+-  const bool is_centered = (TabView().pinned_ || TabView().collapsed_) &&
+-                           !TabView().IsInExpandOnHover(width);
++  const bool is_centered = ((TabView().pinned_ || TabView().collapsed_) &&
++                            !TabView().IsInExpandOnHover(width)) ||
++                           SoIcone(TabView(), TabView().split_, width);  // navegador
+ 
+   int placed_children = 0;
+   for (const auto& child : tab_children_configs_) {
+@@ -181,11 +195,30 @@ bool TabViewVerticalLayout::IsChildVisible(const views::View* child_view,
+     const bool hovered_or_focused =
+         TabView().hovered_ || TabView().HasFocus() ||
+         (TabView().close_button_ && TabView().close_button_->HasFocus());
++    // navegador: só o ícone, na divisão de 3 ou 4 estreita (ver SoIcone).
++    // Antes do retorno de baixo, que vale também pras mais estreitas: nele os
++    // quatro ícones viravam "x" com o ponteiro na divisão.
++    const bool na_divisao = TabView().split_ && views::IsViewClass<SplitTabView>(
++                                                    TabView().parent());
++    if (SoIcone(TabView(), na_divisao, width)) {
++      return false;
++    }
+     if (width <
+         TabView().UncollapsedMinWidth() - kUncollapsedMinWidthThreshold) {
        return TabView().active_ && hovered_or_focused;
      }
  
-+    // navegador: numa divisão de 3 ou 4 abas (navegador/browser/divisao), que
-+    // ficam lado a lado e estreitas na lateral, o "x" só com o mouse em cima:
-+    // sobra lugar pro título.
-+    if (const auto* divisao =
-+            views::AsViewClass<SplitTabView>(TabView().parent());
-+        TabView().split_ && divisao && divisao->collection_node() &&
-+        divisao->collection_node()->children().size() > 2u) {
-+      return hovered_or_focused;
++    // navegador: numa divisão (navegador/browser/divisao), de 2 a 4 abas, elas
++    // ficam lado a lado e estreitas na lateral: o "x" só com o mouse em cima, e
++    // sobra lugar pro título. Com os dois "x" fixos, o nome saía com 3 letras.
++    // Só na aba debaixo do ponteiro: `hovered_` vale pra divisão inteira
++    // (SplitTabView::ShowHover).
++    if (na_divisao) {
++      return navegador::abas::PonteiroEmCima(&TabView()) ||
++             TabView().HasFocus() ||
++             (TabView().close_button_ && TabView().close_button_->HasFocus());
 +    }
 +
      return TabView().active_ || hovered_or_focused;
    }
  
 diff --git i/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc w/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-index 3eb08decc9..0bdb42461f 100644
+index b486175d41..6e8d874ab2 100644
 --- i/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 +++ w/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-@@ -585,6 +585,15 @@ TabDragController::Liveness TabDragController::Init(
+@@ -586,6 +586,15 @@ TabDragController::Liveness TabDragController::Init(
          static_cast<float>(offset_from_source_view.y()) /
          source_view->height());
    }
@@ -904,7 +1241,7 @@ index 3eb08decc9..0bdb42461f 100644
    ref->initial_selection_model_ = std::move(initial_selection_model);
  
    ref->window_finder_ = std::make_unique<WindowFinder>();
-@@ -709,6 +718,11 @@ void TabDragController::OnSystemDnDEnded() {
+@@ -710,6 +719,11 @@ void TabDragController::OnSystemDnDEnded() {
    g_tab_drag_controller->EndDrag(EndDragReason::kComplete);
  }
  
@@ -916,7 +1253,27 @@ index 3eb08decc9..0bdb42461f 100644
  // static
  TabDragContext* TabDragController::GetSourceContext() {
    return g_tab_drag_controller ? g_tab_drag_controller->source_context_.get()
-@@ -1134,13 +1148,19 @@ TabDragController::Liveness TabDragController::ContinueDragging(
+@@ -825,7 +839,18 @@ TabDragController::Liveness TabDragController::Drag(
+         model->GetFocusedGroup().has_value() &&
+         drag_data_.group_header_id() == model->GetFocusedGroup();
+ 
+-    if (is_dragging_all_tabs || is_dragging_focused_group_header) {
++    // Norte: na lateral a última aba também pode ser fixada ou arrastada
++    // dentro do espaço. Começar movendo a janela a esconderia no Wayland
++    // ainda debaixo do ponteiro. Se sair dos alvos, o caso de todas as
++    // abas em DetachIntoNewBrowserAndRunMoveLoop já move a janela inteira.
++    BrowserView* const source_browser =
++        is_dragging_all_tabs ? GetBrowserViewForContext(source_context_) : nullptr;
++    const bool ultima_aba_da_lateral =
++        is_dragging_all_tabs && model->count() == 1 &&
++        !drag_data_.group_header_id() && source_browser &&
++        source_browser->ShouldDrawVerticalTabStrip();
++    if ((is_dragging_all_tabs && !ultima_aba_da_lateral) ||
++        is_dragging_focused_group_header) {
+       if (ShouldDragWindowUsingSystemDnD()) {
+         return StartSystemDnDSessionIfNecessary(attached_context_,
+                                                 point_in_screen);
+@@ -1135,13 +1160,19 @@ TabDragController::Liveness TabDragController::ContinueDragging(
                         base::Unretained(this), point_in_screen));
    }
  
@@ -937,7 +1294,7 @@ index 3eb08decc9..0bdb42461f 100644
  TabDragController::Liveness TabDragController::DragBrowserToNewTabStrip(
      TabDragContext* target_context,
      const gfx::Point& point_in_screen) {
-@@ -2153,12 +2173,35 @@ void TabDragController::EndDragImpl(EndDragType type) {
+@@ -2174,12 +2205,35 @@ void TabDragController::EndDragImpl(EndDragType type) {
            // Make the hidden window containing the dragged tabs visible. Show()
            // may trigger platform event handlers that synchronously close the
            // window and destroy `this`.
@@ -1038,10 +1395,10 @@ index 3bd8c25ee8..cfdceabea8 100644
  
    virtual ~TabDragTarget() = default;
 diff --git i/chrome/browser/ui/views/tabs/tab.cc w/chrome/browser/ui/views/tabs/tab.cc
-index 5db520967f..8c746813cd 100644
+index ab27182daa..c780d2002c 100644
 --- i/chrome/browser/ui/views/tabs/tab.cc
 +++ w/chrome/browser/ui/views/tabs/tab.cc
-@@ -1551,7 +1551,8 @@ void Tab::CloseButtonPressed(const ui::Event& event) {
+@@ -1542,7 +1542,8 @@ void Tab::CloseButtonPressed(const ui::Event& event) {
  
    const std::vector<Tab*>& tabs_in_split = controller()->GetTabsInSplit(this);
    if (tabs_in_split.size() > 0) {
@@ -1088,6 +1445,24 @@ index 05f5ffe42f..ffeb3d996c 100644
    }
  }
  }  // namespace
+diff --git i/components/sessions/core/live_tab_context.h w/components/sessions/core/live_tab_context.h
+index f6daa879ed..2db5f15730 100644
+--- i/components/sessions/core/live_tab_context.h
++++ w/components/sessions/core/live_tab_context.h
+@@ -112,6 +112,13 @@ class SESSIONS_EXPORT LiveTabContext {
+       split_tabs::SplitTabId split_id,
+       const split_tabs::SplitTabVisualData& visual_data) = 0;
+ 
++  // navegador: a divisão vai até 4 abas (navegador/browser/divisao). `abas`
++  // na ordem da lateral.
++  virtual void ReconstruirDivisao(
++      const std::vector<LiveTab*>& abas,
++      split_tabs::SplitTabId split_id,
++      const split_tabs::SplitTabVisualData& visual_data) {}
++
+   virtual void CloseTab() = 0;
+ 
+  protected:
 diff --git i/components/sessions/core/session_service_commands.cc w/components/sessions/core/session_service_commands.cc
 index 6832a5e8f4..1793ec1ce0 100644
 --- i/components/sessions/core/session_service_commands.cc
@@ -1114,6 +1489,109 @@ index 6832a5e8f4..1793ec1ce0 100644
  
    return std::make_unique<SessionCommand>(kCommandSetSplitTabData, pickle);
  }
+diff --git i/components/sessions/core/tab_restore_service_helper.cc w/components/sessions/core/tab_restore_service_helper.cc
+index 67b5e76d81..1e826b541c 100644
+--- i/components/sessions/core/tab_restore_service_helper.cc
++++ w/components/sessions/core/tab_restore_service_helper.cc
+@@ -187,7 +187,23 @@ void ReconstructSplits(
+                    std::vector<raw_ptr<tab_restore::Tab>>>& split_tabs_map,
+     const std::map<SessionID, LiveTab*>& restored_tab_map) {
+   for (const auto& [split_id, tabs] : split_tabs_map) {
+-    CHECK(tabs.size() == 2);
++    // navegador: a divisão vai até 4 abas. As que voltaram se juntam, se
++    // forem pelo menos duas.
++    if (tabs.size() != 2) {
++      std::vector<LiveTab*> voltaram;
++      for (const auto& tab : tabs) {
++        if (auto it = restored_tab_map.find(tab->id);
++            it != restored_tab_map.end() && it->second) {
++          voltaram.push_back(it->second);
++        }
++      }
++      if (voltaram.size() >= 2) {
++        context->ReconstruirDivisao(voltaram, split_id,
++                                    tabs[0]->split_visual_data.value_or(
++                                        split_tabs::SplitTabVisualData()));
++      }
++      continue;
++    }
+     auto leading_it = restored_tab_map.find(tabs[0]->id);
+     auto trailing_it = restored_tab_map.find(tabs[1]->id);
+     if (leading_it != restored_tab_map.end() &&
+@@ -452,6 +468,14 @@ std::optional<SessionID> TabRestoreServiceHelper::CreateHistoricalGroup(
+     return std::nullopt;
+   }
+   const SessionID group_id = group->id;
++  // navegador: pro GroupCloseStopped.
++  auto& fechando = navegador_fechando_[id];
++  fechando.clear();
++  for (const auto& tab : group->tabs) {
++    if (LiveTab* aba = context->GetLiveTabAt(tab->tabstrip_index)) {
++      fechando.emplace_back(aba->GetWeakPtr(), tab->id);
++    }
++  }
+   if (!AddEntry(std::move(group), /*notify=*/true, /*to_front=*/true)) {
+     return std::nullopt;
+   }
+@@ -505,6 +529,7 @@ void TabRestoreServiceHelper::GroupClosed(const tab_groups::TabGroupId& group) {
+     return false;
+   });
+   closing_groups_.erase(group);
++  navegador_fechando_.erase(group);
+ }
+ 
+ void TabRestoreServiceHelper::GroupCloseStopped(
+@@ -513,6 +538,37 @@ void TabRestoreServiceHelper::GroupCloseStopped(
+   // created, or adjust the group entry here to account for any unclosed tabs.
+ 
+   closing_groups_.erase(group);
++
++  // navegador: as abas que ainda estão abertas saem do grupo guardado. As que
++  // fecharem depois entram sozinhas na lista (o grupo não está mais em
++  // `closing_groups_`). Senão o Ctrl+Shift+T trazia cópias das que ficaram.
++  const auto it = navegador_fechando_.find(group);
++  if (it == navegador_fechando_.end()) {
++    return;
++  }
++  std::set<SessionID> ficaram;
++  for (const auto& [aba, id] : it->second) {
++    if (aba) {
++      ficaram.insert(id);
++    }
++  }
++  navegador_fechando_.erase(it);
++  const auto entrada =
++      std::find_if(entries_.begin(), entries_.end(), [&group](const auto& e) {
++        return e->type == tab_restore::Type::GROUP &&
++               static_cast<const Group&>(*e).group_id == group;
++      });
++  if (ficaram.empty() || entrada == entries_.end()) {
++    return;
++  }
++  auto& abas = static_cast<Group&>(**entrada).tabs;
++  std::erase_if(abas, [&ficaram](const auto& tab) {
++    return ficaram.contains(tab->id);
++  });
++  if (abas.empty()) {
++    entries_.erase(entrada);
++  }
++  NotifyEntriesModified();
+ }
+ 
+ void TabRestoreServiceHelper::PromoteEphemeralTabGroup(
+@@ -847,7 +903,11 @@ LiveTabContext* TabRestoreServiceHelper::RestoreTabOrGroupFromWindow(
+             return t->split_id.has_value() && t->split_id.value() == split_id;
+           });
+ 
+-      if (other_tabs_in_split != window.tabs.end()) {
++      // navegador: a divisão vai até 4 abas. Com duas ou mais, ela continua.
++      const auto restantes = std::count_if(
++          window.tabs.begin(), window.tabs.end(),
++          [&split_id](const auto& t) { return t->split_id == split_id; });
++      if (restantes < 2 && other_tabs_in_split != window.tabs.end()) {
+         (*other_tabs_in_split)->split_id = std::nullopt;
+         (*other_tabs_in_split)->split_visual_data = std::nullopt;
+         window.split_tabs.erase(split_id.value());
 diff --git i/components/split_tabs/BUILD.gn w/components/split_tabs/BUILD.gn
 index 2f4577522f..592dd46059 100644
 --- i/components/split_tabs/BUILD.gn

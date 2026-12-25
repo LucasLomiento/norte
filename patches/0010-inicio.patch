@@ -215,7 +215,7 @@ index 964590c8ee..8d4e9be0c4 100644
    deps = [
      ":mojo_bindings",
 diff --git i/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.cc w/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.cc
-index 31569eca90..d28cf4ea66 100644
+index f9f702fda8..4405d75cd4 100644
 --- i/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.cc
 +++ w/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.cc
 @@ -15,6 +15,7 @@
@@ -254,7 +254,7 @@ index 31569eca90..d28cf4ea66 100644
        page_factory_receiver_(this),
        most_visited_page_factory_receiver_(this),
        profile_(Profile::FromWebUI(web_ui)),
-@@ -198,6 +204,7 @@ NewTabPageThirdPartyUI::NewTabPageThirdPartyUI(content::WebUI* web_ui)
+@@ -196,6 +202,7 @@ NewTabPageThirdPartyUI::NewTabPageThirdPartyUI(content::WebUI* web_ui)
                      profile_, chrome::FaviconUrlFormat::kFavicon2));
    content::URLDataSource::Add(profile_,
                                std::make_unique<ThemeSource>(profile_));
@@ -262,10 +262,16 @@ index 31569eca90..d28cf4ea66 100644
  }
  
  WEB_UI_CONTROLLER_TYPE_IMPL(NewTabPageThirdPartyUI)
-@@ -255,7 +262,8 @@ void NewTabPageThirdPartyUI::CreatePageHandler(
-           profile_, GURL(chrome::kChromeUINewTabPageThirdPartyURL),
-           navigation_start_time_ticks_),
-       navigation_start_time_);
+@@ -239,12 +246,14 @@ void NewTabPageThirdPartyUI::CreatePageHandler(
+         pending_page_handler) {
+   CHECK(pending_page.is_valid(), base::NotFatalUntil::M162);
+ 
++  most_visited_pref_observer_.reset();
+   most_visited_page_handler_ = std::make_unique<MostVisitedHandler>(
+       std::move(pending_page_handler), std::move(pending_page), profile_,
+       web_contents_,
+       std::make_unique<NTPUserDataLogger>(
+           profile_, GURL(chrome::kChromeUINewTabPageThirdPartyURL)));
 -  most_visited_page_handler_->EnableTileTypes(
 -      ntp_tiles::MostVisitedSites::EnableTileTypesOptions().with_top_sites(
 -          true));
@@ -275,10 +281,10 @@ index 31569eca90..d28cf4ea66 100644
 +      profile_, most_visited_page_handler_.get());
  }
 diff --git i/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.h w/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.h
-index 7f39af7264..f8f4aabb42 100644
+index d17d0a85a9..02a3ffe603 100644
 --- i/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.h
 +++ w/chrome/browser/ui/webui/new_tab_page_third_party/new_tab_page_third_party_ui.h
-@@ -27,6 +27,7 @@ class WebUI;
+@@ -26,6 +26,7 @@ class WebUI;
  
  class GURL;
  class MostVisitedHandler;
@@ -286,7 +292,7 @@ index 7f39af7264..f8f4aabb42 100644
  class NewTabPageThirdPartyHandler;
  class Profile;
  class NewTabPageThirdPartyUI;
-@@ -89,6 +90,8 @@ class NewTabPageThirdPartyUI
+@@ -86,6 +87,8 @@ class NewTabPageThirdPartyUI
    mojo::Receiver<new_tab_page_third_party::mojom::PageHandlerFactory>
        page_factory_receiver_;
    std::unique_ptr<MostVisitedHandler> most_visited_page_handler_;
@@ -295,3 +301,20 @@ index 7f39af7264..f8f4aabb42 100644
    mojo::Receiver<most_visited::mojom::MostVisitedPageHandlerFactory>
        most_visited_page_factory_receiver_;
    raw_ptr<Profile> profile_;
+diff --git i/chrome/browser/ui/webui/ntp/new_tab_ui.cc w/chrome/browser/ui/webui/ntp/new_tab_ui.cc
+index 4eb4b4f34b..88ef52ecc3 100644
+--- i/chrome/browser/ui/webui/ntp/new_tab_ui.cc
++++ w/chrome/browser/ui/webui/ntp/new_tab_ui.cc
+@@ -51,8 +51,10 @@ bool NewTabUIConfig::IsWebUIEnabled(content::BrowserContext* browser_context) {
+   // NTPResourceCache::GetNewTabHTML!
+   switch (NTPResourceCache::GetWindowType(profile)) {
+     case NTPResourceCache::NORMAL:
+-      LOG(ERROR) << "Requested load of chrome://newtab/ for incorrect "
+-                    "profile type.";
++      // navegador: acontece a cada aba nova numa janela normal (a pergunta é
++      // feita antes de o endereço ser trocado) e enchia o registro de erros.
++      VLOG(1) << "Requested load of chrome://newtab/ for incorrect "
++                 "profile type.";
+       // TODO(crbug.com/40244589): Add DumpWithoutCrashing() here.
+       return false;
+     case NTPResourceCache::INCOGNITO:

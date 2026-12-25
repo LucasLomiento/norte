@@ -1,3 +1,34 @@
+diff --git i/base/version_info/nix/version_extra_utils.cc w/base/version_info/nix/version_extra_utils.cc
+index bbdbe3a74c..a28319cc13 100644
+--- i/base/version_info/nix/version_extra_utils.cc
++++ w/base/version_info/nix/version_extra_utils.cc
+@@ -116,7 +116,8 @@ std::string GetDesktopName(base::Environment& env) {
+   if (!name.empty()) {
+     return name;
+   }
+-  return "chromium-browser.desktop";
++  // Norte usa o mesmo identificador no .desktop e no Wayland.
++  return "norte.desktop";
+ #endif
+ }
+ 
+diff --git i/base/version_info/nix/version_extra_utils_unittest.cc w/base/version_info/nix/version_extra_utils_unittest.cc
+index ff0fc86bff..b81f911bdc 100644
+--- i/base/version_info/nix/version_extra_utils_unittest.cc
++++ w/base/version_info/nix/version_extra_utils_unittest.cc
+@@ -190,10 +190,10 @@ TEST(VersionExtraUtilsTest, GetDesktopName) {
+ #else
+   EXPECT_CALL(env, GetVar(StrEq("CHROME_DESKTOP")))
+       .WillOnce(Return(std::nullopt));
+-  EXPECT_EQ("chromium-browser.desktop", GetDesktopName(env));
++  EXPECT_EQ("norte.desktop", GetDesktopName(env));
+ 
+   EXPECT_CALL(env, GetVar(StrEq("CHROME_DESKTOP"))).WillOnce(Return(""));
+-  EXPECT_EQ("chromium-browser.desktop", GetDesktopName(env));
++  EXPECT_EQ("norte.desktop", GetDesktopName(env));
+ 
+   EXPECT_CALL(env, GetVar(StrEq("CHROME_DESKTOP")))
+       .WillOnce(Return("chromium.desktop"));
 diff --git i/chrome/app/theme/chromium/BRANDING w/chrome/app/theme/chromium/BRANDING
 index f8363d5b29..0fa14484b8 100644
 --- i/chrome/app/theme/chromium/BRANDING
@@ -91,19 +122,26 @@ index e039d51157..c38cbf4870 100644
    base::FilePath user_data_dir;
    if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir)) {
      return false;
+diff --git i/chrome/browser/resources/extensions/icons.html w/chrome/browser/resources/extensions/icons.html
+index cbf184fff7..a0b81523e2 100644
+--- i/chrome/browser/resources/extensions/icons.html
++++ w/chrome/browser/resources/extensions/icons.html
+@@ -25,8 +25,8 @@
+   <g id="domain"><path d="M2.398 18.602V5.398c0-.492.18-.918.532-1.27a1.729 1.729 0 0 1 1.27-.526h6c.495 0 .917.175 1.273.527.351.351.527.777.527 1.27v1.8h7.8c.497 0 .919.176 1.27.531.352.352.532.774.532 1.27v9.602c0 .492-.18.918-.532 1.27a1.729 1.729 0 0 1-1.27.526H4.2c-.497 0-.919-.175-1.27-.527a1.738 1.738 0 0 1-.532-1.27Zm1.801 0H6V16.8H4.2Zm0-3.801H6V13H4.2ZM4.2 11H6V9.2H4.2Zm0-3.8H6V5.397H4.2Zm4.2 11.402h1.8V16.8H8.4Zm0-3.801h1.8V13H8.4Zm0-3.801h1.8V9.2H8.4Zm0-3.8h1.8V5.397H8.4ZM12 18.601h7.8V9H12v2h1.8v1.8H12v2h1.8v1.802H12Zm4.2-5.801V11H18v1.8Zm0 3.8v-1.8H18v1.8Zm0 0"></path></g>
+ 
+   <!-- Icons for the extensions page sidebar. -->
+-  <g id="my_extensions-old" viewBox="0 -960 960 960"><path d="M216-135.869q-33.287 0-56.709-23.422-23.422-23.422-23.422-56.709v-172.304q37.609-2 63.218-28.424 25.608-26.424 25.608-63.272t-25.608-63.272q-25.609-26.424-63.218-28.424V-744q0-33.287 23.422-56.709 23.422-23.422 56.709-23.422h161.065q2.631-40.956 31.96-69.315 29.329-28.359 70.75-28.359t70.975 28.199q29.554 28.199 32.185 69.475H744q33.287 0 56.709 23.422 23.422 23.422 23.422 56.709v161.065q40.956 2.631 69.315 31.96 28.359 29.329 28.359 70.75t-28.199 70.975q-28.199 29.554-69.475 32.185V-216q0 33.287-23.422 56.709-23.422 23.422-56.709 23.422H216Zm2.87-83.001h522.26v-522.26H218.87v108.652q42.13 22.63 65.597 63.772 23.468 41.141 23.468 88.706 0 49.01-23.468 90.168Q261-348.674 218.87-327.283v108.413ZM480-480Z"></path></g>
+-  <g id="chrome-extension"><path d="M5.398 20.398c-.492 0-.918-.175-1.27-.527a1.735 1.735 0 0 1-.526-1.27v-3.476c0-.219.066-.41.199-.578a.79.79 0 0 1 .523-.297 2.746 2.746 0 0 0 1.2-.875C5.84 12.977 6 12.515 6 12c0-.516-.16-.977-.477-1.375a2.746 2.746 0 0 0-1.199-.875.8.8 0 0 1-.523-.305.947.947 0 0 1-.2-.593V5.398c0-.492.176-.918.528-1.27a1.735 1.735 0 0 1 1.27-.526h4.203c0-.668.23-1.235.691-1.704a2.317 2.317 0 0 1 1.703-.699c.668 0 1.238.235 1.703.696.469.464.7 1.035.7 1.707h4.203c.492 0 .918.175 1.27.527.35.351.526.777.526 1.27v4.203c.668 0 1.235.23 1.704.691.464.465.699 1.031.699 1.703 0 .668-.235 1.238-.696 1.703-.464.469-1.035.7-1.707.7v4.203c0 .492-.175.918-.527 1.27a1.735 1.735 0 0 1-1.27.526Zm0-1.796h13.204V5.398H5.398V8.2c.75.336 1.34.848 1.766 1.54.422.69.637 1.445.637 2.261a4.3 4.3 0 0 1-.637 2.29 3.726 3.726 0 0 1-1.766 1.51ZM12 12Zm0 0"></path></g>
++  <g id="my_extensions-old" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "blocks" do Lucide (licença ISC) --><path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"></path><rect x="14" y="2" width="8" height="8" rx="1"></rect></g>
++  <g id="chrome-extension" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "blocks" do Lucide (licença ISC) --><path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"></path><rect x="14" y="2" width="8" height="8" rx="1"></rect></g>
+   <g id="site_permissions-old" viewBox="0 -960 960 960"><path d="M454.087-136.587V-384H533.5v84h288v79.413h-288v84h-79.413Zm-315.587-84V-300h247.413v79.413H138.5Zm144-135.826v-84h-144v-79.174h144v-84h79.413v247.174H282.5Zm147.587-84v-79.174H821.5v79.174H430.087Zm144-135.587v-247.413H653.5v84h168V-660h-168v84h-79.413ZM138.5-660v-79.413h391.413V-660H138.5Z"></path></g>
+   <g id="tune"><path d="M11.664 20.14a.864.864 0 0 1-.266-.64v-4.2c0-.253.086-.468.258-.64a.858.858 0 0 1 .637-.262c.254 0 .469.086.645.262a.86.86 0 0 1 .261.64v1.2h6.293c.254 0 .469.086.645.258a.852.852 0 0 1 .261.637.887.887 0 0 1-.898.906h-6.3V19.5a.872.872 0 0 1-.259.64.863.863 0 0 1-.636.258.872.872 0 0 1-.64-.257ZM4.5 18.3a.872.872 0 0 1-.64-.257.863.863 0 0 1-.258-.637c0-.254.086-.468.257-.644A.86.86 0 0 1 4.5 16.5h4.2c.253 0 .468.086.64.258a.852.852 0 0 1 .262.637.875.875 0 0 1-.262.644.875.875 0 0 1-.64.262Zm2.96-3.558a.875.875 0 0 1-.26-.64v-1.204H4.507a.9.9 0 0 1-.645-.253.86.86 0 0 1-.261-.641c0-.254.086-.465.257-.64a.86.86 0 0 1 .641-.262h2.7V9.898c0-.253.085-.468.257-.64A.863.863 0 0 1 8.094 9c.254 0 .469.086.644.258a.86.86 0 0 1 .262.64v4.204a.872.872 0 0 1-.258.64.863.863 0 0 1-.637.258.887.887 0 0 1-.644-.258Zm4.24-1.844a.872.872 0 0 1-.898-.895c-.001-.253.085-.464.257-.64a.86.86 0 0 1 .64-.261H19.5a.872.872 0 0 1 .898.895.878.878 0 0 1-.257.64.86.86 0 0 1-.641.261Zm2.964-3.558a.864.864 0 0 1-.266-.64V4.5c0-.254.086-.469.258-.64a.87.87 0 0 1 .637-.258c.254 0 .469.086.645.257a.86.86 0 0 1 .261.641v1.2H19.5c.254 0 .469.085.64.257a.863.863 0 0 1 .258.637.887.887 0 0 1-.257.644.86.86 0 0 1-.641.262h-3.3v1.2a.872.872 0 0 1-.259.64.852.852 0 0 1-.636.262.86.86 0 0 1-.64-.262ZM4.5 7.5a.872.872 0 0 1-.64-.258.863.863 0 0 1-.258-.637A.887.887 0 0 1 4.5 5.7h7.8c.255 0 .47.086.641.258a.863.863 0 0 1 .258.637.887.887 0 0 1-.258.644.86.86 0 0 1-.64.262Zm0 0"></path></g>
+   <g id="keyboard_shortcuts-old" viewBox="0 -960 960 960"><path d="M168-229q-34.483 0-58.741-24.259-24.26-24.258-24.26-58.741v-336q0-34.483 24.26-58.741Q133.517-731 168-731h624q34.483 0 58.741 24.259Q875-682.483 875-648v336q0 34.483-24.259 58.741Q826.483-229 792-229H168Zm0-83h624v-336H168v336Zm168-24h288v-72H336v72Zm-96-120h72v-72h-72v72Zm102 0h72v-72h-72v72Zm102 0h72v-72h-72v72Zm102 0h72v-72h-72v72Zm102 0h72v-72h-72v72Zm-408-96h72v-72h-72v72Zm102 0h72v-72h-72v72Zm102 0h72v-72h-72v72Zm102 0h72v-72h-72v72Zm102 0h72v-72h-72v72ZM168-312v-336 336Z"></path></g>
 diff --git i/chrome/browser/shell_integration_linux.cc w/chrome/browser/shell_integration_linux.cc
-index 1a0f12ac33..74fa27f4e9 100644
+index 3d186e0ca2..dbf98acfa8 100644
 --- i/chrome/browser/shell_integration_linux.cc
 +++ w/chrome/browser/shell_integration_linux.cc
-@@ -16,6 +16,7 @@
- #include <optional>
- #include <sstream>
- #include <string>
-+#include <string_view>
- #include <utility>
- #include <vector>
- 
-@@ -145,6 +146,27 @@ bool SetDefaultWebClient(const std::string& scheme) {
+@@ -149,6 +149,27 @@ bool SetDefaultWebClient(const std::string& scheme) {
  #endif
  }
  
@@ -131,7 +169,7 @@ index 1a0f12ac33..74fa27f4e9 100644
  // If |scheme| is empty this function checks if Chrome is the default browser,
  // otherwise it checks if Chrome is the default handler application for
  // |scheme|.
-@@ -167,7 +189,8 @@ shell_integration::DefaultWebClientState GetIsDefaultWebClient(
+@@ -171,7 +192,8 @@ shell_integration::DefaultWebClientState GetIsDefaultWebClient(
      argv.push_back(kXdgSettingsDefaultSchemeHandler);
      argv.push_back(scheme);
    }
@@ -141,7 +179,7 @@ index 1a0f12ac33..74fa27f4e9 100644
  
    std::string reply;
    int success_code;
-@@ -180,9 +203,11 @@ shell_integration::DefaultWebClientState GetIsDefaultWebClient(
+@@ -184,9 +206,11 @@ shell_integration::DefaultWebClientState GetIsDefaultWebClient(
    }
  
    // Allow any reply that starts with "yes".
@@ -156,7 +194,7 @@ index 1a0f12ac33..74fa27f4e9 100644
  #endif
  }
  
-@@ -581,7 +606,8 @@ std::string GetIconName() {
+@@ -587,7 +611,8 @@ std::string GetIconName() {
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
    return "google-chrome";
  #else  // BUILDFLAG(CHROMIUM_BRANDING)
@@ -180,25 +218,11 @@ index 94d977bdfc..8498bb9a96 100644
      if (infobars::IsInfoBarMigrated(
              infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE)) {
        if (auto* manager =
-diff --git i/chrome/common/channel_info_posix.cc w/chrome/common/channel_info_posix.cc
-index f6bcb3cc8e..5acdc05480 100644
---- i/chrome/common/channel_info_posix.cc
-+++ w/chrome/common/channel_info_posix.cc
-@@ -148,7 +148,8 @@ std::string GetDesktopName(base::Environment* env) {
-   if (name.has_value() && !name.value().empty()) {
-     return name.value();
-   }
--  return "chromium-browser.desktop";
-+  // navegador: norte.desktop (e app_id "norte" no Wayland).
-+  return "norte.desktop";
- #endif
- }
- #endif  // BUILDFLAG(IS_LINUX)
 diff --git i/chrome/common/chrome_paths.cc w/chrome/common/chrome_paths.cc
-index 4448f86df8..ca7c1397bc 100644
+index b2e5bf21e1..7318c98ec9 100644
 --- i/chrome/common/chrome_paths.cc
 +++ w/chrome/common/chrome_paths.cc
-@@ -476,8 +476,10 @@ bool PathProvider(int key, base::FilePath* result) {
+@@ -479,8 +479,10 @@ bool PathProvider(int key, base::FilePath* result) {
        cur = base::FilePath(FILE_PATH_LITERAL(
            "/etc/opt/chrome_for_testing/native-messaging-hosts"));
  #else
@@ -211,7 +235,7 @@ index 4448f86df8..ca7c1397bc 100644
  #endif  // !BUILDFLAG(IS_MAC)
        break;
 diff --git i/chrome/common/chrome_paths_linux.cc w/chrome/common/chrome_paths_linux.cc
-index 5575c049b2..d983631799 100644
+index e8dd514534..f044265159 100644
 --- i/chrome/common/chrome_paths_linux.cc
 +++ w/chrome/common/chrome_paths_linux.cc
 @@ -4,12 +4,19 @@
@@ -292,7 +316,7 @@ index 5575c049b2..d983631799 100644
  const char kDownloadsDir[] = "Downloads";
  const char kMusicDir[] = "Music";
  const char kPicturesDir[] = "Pictures";
-@@ -95,9 +153,16 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
+@@ -96,10 +154,17 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
  #elif BUILDFLAG(GOOGLE_CHROME_BRANDING)
    std::string data_dir_basename = "google-chrome";
  #else
@@ -301,6 +325,7 @@ index 5575c049b2..d983631799 100644
 +  // nome antigo tem a pasta mudada de lugar (MudarDoNomeAntigo).
 +  std::string data_dir_basename = "norte";
  #endif
+   // LINT.ThenChange(//chrome/installer/linux/snap/build.py:ConfigDirName)
    *result = config_dir.Append(data_dir_basename + GetChannelSuffixForDataDir());
 +#if !BUILDFLAG(GOOGLE_CHROME_BRANDING) && \
 +    !BUILDFLAG(GOOGLE_CHROME_FOR_TESTING_BRANDING)
@@ -311,10 +336,10 @@ index 5575c049b2..d983631799 100644
  }
  
 diff --git i/components/dbus/xdg/systemd.cc w/components/dbus/xdg/systemd.cc
-index 6e7e4dd938..95abfa7cfe 100644
+index 21c7585067..6c54cca566 100644
 --- i/components/dbus/xdg/systemd.cc
 +++ w/components/dbus/xdg/systemd.cc
-@@ -188,8 +188,11 @@ void OnNameHasOwnerResponse(scoped_refptr<dbus::Bus> bus,
+@@ -294,8 +294,11 @@ void OnNameHasOwnerResponse(scoped_refptr<dbus::Bus> bus,
      return;
    }
  
@@ -545,7 +570,7 @@ index 9551dab91d..4dbb252ae4 100644
 +LINE_TO, 11.84f, 11.84f,
 +CLOSE
 diff --git i/media/audio/pulse/pulse_util.cc w/media/audio/pulse/pulse_util.cc
-index 852bafda23..f8bd1a94c9 100644
+index 25e4ce69e3..811f99cf01 100644
 --- i/media/audio/pulse/pulse_util.cc
 +++ w/media/audio/pulse/pulse_util.cc
 @@ -37,8 +37,11 @@ namespace {
@@ -579,7 +604,7 @@ index ac57a12af9..02c7ea3dcc 100644
 \ No newline at end of file
 +<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 20 20"><path d="M16.2 3.8 12.4 12.4 7.6 7.6Z"/><path d="M3.8 16.2 7.6 7.6 12.4 12.4Z" fill-opacity=".6"/></svg>
 diff --git i/ui/webui/resources/cr_elements/icons.html.ts w/ui/webui/resources/cr_elements/icons.html.ts
-index e9d68653d5..7c7e73d785 100644
+index e9d68653d5..27c46a4167 100644
 --- i/ui/webui/resources/cr_elements/icons.html.ts
 +++ w/ui/webui/resources/cr_elements/icons.html.ts
 @@ -24,28 +24,16 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
@@ -775,7 +800,7 @@ index e9d68653d5..7c7e73d785 100644
 +      <g id="error" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "circle-alert" do Lucide (licença ISC) --><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></g>
 +      <g id="keyboard-arrow-up" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "chevron-up" do Lucide (licença ISC) --><path d="m18 15-6-6-6 6"></path></g>
 +      <g id="keyboard-arrow-down" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "chevron-down" do Lucide (licença ISC) --><path d="m6 9 6 6 6-6"></path></g>
-+      <g id="chrome-extension-filled" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "puzzle" do Lucide (licença ISC) --><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></g>
++      <g id="chrome-extension-filled" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "blocks" do Lucide (licença ISC) --><path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"></path><rect x="14" y="2" width="8" height="8" rx="1"></rect></g>
 +      <g id="fullscreen" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "maximize" do Lucide (licença ISC) --><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></g>
 +      <g id="group-filled" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "users" do Lucide (licença ISC) --><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></g>
 +      <g id="help" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "circle-question-mark" do Lucide (licença ISC) --><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></g>
@@ -1101,7 +1126,7 @@ index e9d68653d5..7c7e73d785 100644
 +      <g id="error" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "circle-alert" do Lucide (licença ISC) --><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></g>
 +      <g id="keyboard-arrow-up" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "chevron-up" do Lucide (licença ISC) --><path d="m18 15-6-6-6 6"></path></g>
 +      <g id="keyboard-arrow-down" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "chevron-down" do Lucide (licença ISC) --><path d="m6 9 6 6 6-6"></path></g>
-+      <g id="chrome-extension-filled" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "puzzle" do Lucide (licença ISC) --><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></g>
++      <g id="chrome-extension-filled" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "blocks" do Lucide (licença ISC) --><path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"></path><rect x="14" y="2" width="8" height="8" rx="1"></rect></g>
 +      <g id="fullscreen" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "maximize" do Lucide (licença ISC) --><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></g>
 +      <g id="group-filled" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "users" do Lucide (licença ISC) --><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></g>
 +      <g id="help" viewBox="0 0 24 24" style="fill: none; stroke: var(--iron-icon-fill-color, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><!-- navegador: "circle-question-mark" do Lucide (licença ISC) --><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></g>

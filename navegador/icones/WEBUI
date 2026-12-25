@@ -20,7 +20,7 @@ ui/webui/resources/cr_elements/icons.html.ts#check check
 ui/webui/resources/cr_elements/icons.html.ts#check-circle circle-check
 ui/webui/resources/cr_elements/icons.html.ts#chevron-left chevron-left
 ui/webui/resources/cr_elements/icons.html.ts#chevron-right chevron-right
-ui/webui/resources/cr_elements/icons.html.ts#chrome-extension-filled puzzle
+ui/webui/resources/cr_elements/icons.html.ts#chrome-extension-filled blocks
 ui/webui/resources/cr_elements/icons.html.ts#close x
 ui/webui/resources/cr_elements/icons.html.ts#cloud-off cloud-off
 ui/webui/resources/cr_elements/icons.html.ts#computer monitor
@@ -63,6 +63,10 @@ ui/webui/resources/cr_elements/icons.html.ts#thumb-up-filled thumbs-up:cheio
 ui/webui/resources/cr_elements/icons.html.ts#videocam video
 ui/webui/resources/cr_elements/icons.html.ts#warning triangle-alert
 ui/webui/resources/cr_elements/icons.html.ts#warning-filled triangle-alert
+
+# Minhas extensões em chrome://extensions
+chrome/browser/resources/extensions/icons.html#chrome-extension blocks
+chrome/browser/resources/extensions/icons.html#my_extensions-old blocks
 
 # Imagens dos botões (cr-icon-button, máscara pelo --cr-icon-image)
 ui/webui/resources/images/icon_arrow_back.svg arrow-left
@@ -108,7 +112,6 @@ ui/webui/resources/cr_components/searchbox/icons/finance_cr23.svg chart-line
 ui/webui/resources/cr_components/searchbox/icons/history_cr23.svg rotate-ccw-clock
 ui/webui/resources/cr_components/searchbox/icons/incognito_cr23.svg hat-glasses
 ui/webui/resources/cr_components/searchbox/icons/mic.svg mic
-ui/webui/resources/cr_components/searchbox/icons/note.svg notebook-pen
 ui/webui/resources/cr_components/searchbox/icons/page_cr23.svg globe
 ui/webui/resources/cr_components/searchbox/icons/search_cr23.svg search
 ui/webui/resources/cr_components/searchbox/icons/share_cr23.svg share-2

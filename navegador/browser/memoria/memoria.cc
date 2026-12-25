@@ -191,7 +191,7 @@ class Servico : public history::HistoryServiceObserver, public ProfileObserver {
       historico_.Observe(historico);
     }
     perfil_observado_.Observe(perfil);
-    // Container excluído: as páginas dele saem junto.
+    // Container excluído: o que foi lido nele sai junto.
     for (const containers::Container& container :
          containers::GetAll(perfil)) {
       containers_.insert(container.id);

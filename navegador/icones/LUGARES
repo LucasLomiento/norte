@@ -46,7 +46,7 @@ cookie components/vector_icons/cookie.icon
 circle-user-round chrome/app/vector_icons/account_circle.icon
 circle-user-round components/vector_icons/account_circle.icon
 key-round components/vector_icons/password_manager.icon
-puzzle components/vector_icons/chrome_extension.icon
+blocks components/vector_icons/chrome_extension.icon
 zoom-in chrome/app/vector_icons/zoom_in.icon
 minus chrome/app/vector_icons/remove.icon
 maximize chrome/app/vector_icons/fullscreen.icon
@@ -72,7 +72,7 @@ user-round chrome/app/vector_icons/person_filled.icon
 contact components/vector_icons/person_text.icon
 user-cog chrome/app/vector_icons/manage_accounts.icon
 users chrome/app/vector_icons/group_custom.icon
-arrow-down chrome/app/vector_icons/arrow_downward.icon
+arrow-down components/vector_icons/arrow_downward.icon
 arrow-down chrome/app/vector_icons/arrow_downward_alt.icon
 arrow-up chrome/app/vector_icons/arrow_upward.icon
 chevron-down ui/views/vector_icons/arrow_drop_down.icon
@@ -143,7 +143,7 @@ notebook-pen chrome/app/vector_icons/notes.icon
 file-x components/vector_icons/file_download_off.icon
 save-off chrome/app/vector_icons/file_save_off.icon
 text-search components/omnibox/browser/vector_icons/find_in_page.icon
-text-search chrome/app/vector_icons/manage_search.icon
+search chrome/app/vector_icons/manage_search.icon
 scan-text chrome/app/vector_icons/text_analysis.icon
 scan-text components/vector_icons/document_scanner.icon
 text-cursor components/vector_icons/text_select_end.icon
@@ -258,8 +258,8 @@ database components/vector_icons/database.icon
 database components/vector_icons/database_off.icon
 link components/vector_icons/protocol_handler.icon
 unlink components/vector_icons/protocol_handler_off.icon
-megaphone components/vector_icons/ad.icon
-megaphone-off components/vector_icons/ad_off.icon
+shield-off components/vector_icons/ad.icon
+shield-check components/vector_icons/ad_off.icon
 eye components/vector_icons/visibility.icon
 eye ui/views/vector_icons/visibility.icon
 eye ui/views/vector_icons/visibility_filled.icon
@@ -332,7 +332,7 @@ thumbs-up-cheio components/vector_icons/thumb_up_filled.icon
 thumbs-down components/vector_icons/thumb_down.icon
 thumbs-down-cheio components/vector_icons/thumb_down_filled.icon
 circle-cheio chrome/app/vector_icons/circle_filled.icon
-puzzle components/vector_icons/chrome_extension_check.icon
-puzzle components/vector_icons/chrome_extension_off.icon
-puzzle components/omnibox/browser/vector_icons/extension_filled.icon
-puzzle components/vector_icons/extension_filled.icon
+blocks components/vector_icons/chrome_extension_check.icon
+blocks components/vector_icons/chrome_extension_off.icon
+blocks components/omnibox/browser/vector_icons/extension_filled.icon
+blocks components/vector_icons/extension_filled.icon

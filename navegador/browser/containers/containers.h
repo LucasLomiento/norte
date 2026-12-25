@@ -42,6 +42,9 @@ inline constexpr char kPartitionDomain[] = "navegador";
 inline constexpr char kContainersPref[] = "navegador.containers";
 // Chave no extra_data da aba na sessão.
 inline constexpr char kSessionExtraDataKey[] = "navegador_container";
+// O espaço da aba no mesmo extra_data. A sessão restaurada volta com grupos de
+// id novo, e só pelo nome do grupo dois espaços de mesmo nome viravam um.
+inline constexpr char kSessaoEspacoKey[] = "navegador_espaco";
 // Antigo: container por grupo de abas (hoje é do espaço, espacos_dados.h).
 inline constexpr char kEspacosPref[] = "navegador.espacos_container";
 // Container de cada app instalado (PWA): {app_id: id do container}, "" é
@@ -166,6 +169,19 @@ void CopiarDadosDaAba(content::WebContents* de, content::WebContents* para);
 // Coleta do extra_data (sessão e "reabrir aba fechada").
 void AddExtraData(content::WebContents* contents,
                   std::map<std::string, std::string>& extra_data);
+
+// O espaço de uma aba do grupo `grupo` (TabGroupId::ToString()) pra gravar
+// com ela. Nada na anônima e no espaço temporário, que se religa pelo título
+// do grupo (Espaco::titulo_do_grupo).
+std::optional<std::string> EspacoParaSessao(Profile* profile,
+                                            std::string_view grupo);
+
+// browser_tabrestore.cc (AddRestoredTab), antes de a aba entrar: liga o grupo
+// dela ao espaço que estava gravado, se ele ainda existe e o grupo não é de
+// nenhum. Sem isso, a janela religa pelo nome do grupo.
+void LigarGrupoRestaurado(Profile* profile,
+                          const std::map<std::string, std::string>& extra_data,
+                          std::string_view grupo);
 
 }  // namespace navegador::containers
 

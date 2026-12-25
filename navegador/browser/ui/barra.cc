@@ -1,5 +1,6 @@
 #include "navegador/browser/ui/barra.h"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <memory>
@@ -21,6 +22,7 @@
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/web_contents.h"
 #include "navegador/browser/containers/espacos_dados.h"
+#include "navegador/browser/ui/movimento.h"
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
 #include "ui/aura/window.h"
@@ -32,7 +34,6 @@
 #include "ui/gfx/animation/animation_delegate.h"
 #include "ui/gfx/animation/slide_animation.h"
 #include "ui/gfx/animation/tween.h"
-#include "ui/gfx/animation/animation.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/skia_paint_util.h"
 #include "ui/views/view_observer.h"
@@ -151,16 +152,17 @@ class SombraDaBarra : public views::View, public views::ViewObserver {
   }
 
   void Atualizar() {
-    const std::optional<double> revelada = Sobreposta(view_);
+    const auto revelada = Revelada(view_);
     views::View* topo = view_->top_container();
-    if (!revelada || *revelada <= 0 || !topo || !topo->GetVisible() ||
-        topo->parent() != view_) {
+    if (!revelada || revelada->visivel <= revelada->empurra || !topo ||
+        !topo->GetVisible() || topo->parent() != view_) {
       SetVisible(false);
       return;
     }
     const gfx::Rect barra = topo->bounds();
     SetBoundsRect(gfx::Rect(barra.x(), barra.bottom(), barra.width(), kAltura));
-    layer()->SetOpacity(static_cast<float>(*revelada));
+    layer()->SetOpacity(
+        static_cast<float>(revelada->visivel - revelada->empurra));
     SetVisible(true);
   }
 
@@ -199,7 +201,6 @@ class Espia : public views::FocusChangeListener,
  public:
   Espia(BrowserView* view, views::Widget* widget)
       : view_(view), widget_(widget) {
-    animacao_.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
     observacao_.Observe(widget);
     widget->GetFocusManager()->AddFocusChangeListener(this);
     if (aura::Window* janela = widget->GetNativeWindow();
@@ -233,8 +234,11 @@ class Espia : public views::FocusChangeListener,
   }
 
   bool a_vista() const { return espiando_ || pelo_ponteiro_; }
-  // Quanto a barra já desceu (0 escondida, 1 inteira), na animação.
-  double valor() const { return animacao_.GetCurrentValue(); }
+  bool ajustando() const { return fixacao_.is_animating(); }
+  Revelacao revelacao() const {
+    const double fixa = ajustando() ? fixacao_.GetCurrentValue() : 0;
+    return {std::max(fixa, animacao_.GetCurrentValue()), fixa};
+  }
 
   // Ctrl+L / nova aba: à vista até o foco sair da barra.
   void Espiar() {
@@ -243,32 +247,52 @@ class Espia : public views::FocusChangeListener,
     Animar();
   }
 
-  // A pref mudou: começa escondida, sem nada pendente.
-  void Zerar() {
+  // Ao alternar o modo, a barra passa a ocupar espaço ou a devolvê-lo.
+  // Mantém a posição numa inversão e ao fixar com a barra já flutuando.
+  void MudarFixacao(bool esconder, bool mudou) {
     espiando_ = false;
     pelo_ponteiro_ = false;
     esconder_.Stop();
-    animacao_.Reset(0);
-    fraco_.InvalidateWeakPtrs();
-    // O `Reset` não avisa ninguém, e a sombra só se atualizava no fim de uma
-    // animação ou quando o alto da janela mudava de tamanho: trocando a
-    // opção com a barra à vista (Ctrl+Shift+S logo depois do Ctrl+L), ficava
-    // uma faixa escura no alto da página.
-    if (auto* sombra = static_cast<SombraDaBarra*>(sombra_.view())) {
-      sombra->Atualizar();
+    const bool animar = mudou && movimento::Permitido() && widget_->IsVisible() &&
+                        !view_->IsFullscreen();
+    if (animar) {
+      if (!ajustando()) {
+        fixacao_.Reset(esconder ? 1 : 0);
+      }
+      const double flutuante = animacao_.GetCurrentValue();
+      animacao_.Reset(flutuante);
+      fixacao_.SetTweenType(gfx::Tween::ACCEL_20_DECEL_60);
+      fixacao_.SetSlideDuration(esconder ? movimento::kRecolher
+                                         : movimento::kExpandir);
+      if (esconder) {
+        fixacao_.Hide();
+        if (flutuante > fixacao_.GetCurrentValue()) {
+          Animar();
+        } else {
+          animacao_.Reset(0);
+        }
+      } else {
+        fixacao_.Show();
+      }
+    } else {
+      fixacao_.Reset(0);
+      animacao_.Reset(0);
     }
+    // Reset não avisa o observador do topo. Retira também a sombra quando
+    // o atalho chega com o endereço já à vista pelo Ctrl+L.
+    AtualizarSombra();
   }
 
-  // gfx::AnimationDelegate: cada quadro refaz o layout (a barra desce por
-  // cima da página, que não muda de tamanho).
+  // gfx::AnimationDelegate:
   void AnimationProgressed(const gfx::Animation* animation) override {
     RefazerQuadro(view_);
+    if (animation == &fixacao_) {
+      AtualizarSombra();
+    }
   }
   void AnimationEnded(const gfx::Animation* animation) override {
     Refazer(view_);
-    if (auto* sombra = static_cast<SombraDaBarra*>(sombra_.view())) {
-      sombra->Atualizar();
-    }
+    AtualizarSombra();
   }
 
   // views::FocusChangeListener:
@@ -287,7 +311,8 @@ class Espia : public views::FocusChangeListener,
 
   // ui::EventHandler: o ponteiro na janela (antes da página e das views).
   void OnMouseEvent(ui::MouseEvent* event) override {
-    if (!Ligada(view_) || !view_->multi_contents_view()) {
+    if (!Ligada(view_) || !view_->multi_contents_view() ||
+        (ajustando() && event->IsSynthesized())) {
       return;
     }
     // Tela cheia de um site (vídeo): a barra nunca aparece ali, e cada
@@ -305,13 +330,18 @@ class Espia : public views::FocusChangeListener,
         ponto.x() >= pagina.x() && ponto.x() < pagina.right();
     switch (event->type()) {
       case ui::EventType::kMouseMoved:
-      case ui::EventType::kMouseEntered:
+      case ui::EventType::kMouseEntered: {
+        const int fim = FimDaBarra(pagina.y());
         if (!a_vista()) {
-          if (na_coluna && ponto.y() <= pagina.y() + kZonaDoTopo) {
+          // Se o ponteiro voltar durante a subida, inverte no lugar. Só
+          // precisa encostar na borda de novo depois que a barra sumiu.
+          const int limite =
+              animacao_.IsClosing() ? fim : pagina.y() + kZonaDoTopo;
+          if (na_coluna && ponto.y() <= limite) {
             MostrarPeloPonteiro();
           }
         } else if (pelo_ponteiro_) {
-          const bool fora = ponto.y() > pagina.y() + kFolgaAbaixo ||
+          const bool fora = ponto.y() > fim + kFolgaAbaixo ||
                             ponto.x() < pagina.x() - kFolgaAbaixo;
           if (!fora) {
             esconder_.Stop();
@@ -321,15 +351,18 @@ class Espia : public views::FocusChangeListener,
           }
         }
         break;
+      }
       case ui::EventType::kMouseExited:
-        // Só a saída de verdade (o evento da plataforma, na janela raiz).
-        if (event->target() != raiz_.get() ||
-            (event->flags() & ui::EF_IS_SYNTHESIZED)) {
+        // No Wayland a saída pra outra janela pode chegar num filho da
+        // raiz. Saídas internas, entre a página e a barra, são sintetizadas
+        // pelo Aura e não devem começar a folga.
+        if (event->IsSynthesized()) {
           break;
         }
         // Jogado pro alto (além do vão entre as janelas): mostra, com a folga
         // de fora da janela, como a lateral pela borda esquerda.
-        if (!a_vista() && na_coluna && ponto.y() <= kZonaDoTopo) {
+        if (event->target() == raiz_.get() && !a_vista() && na_coluna &&
+            ponto.y() <= kZonaDoTopo) {
           MostrarPeloPonteiro();
         }
         if (pelo_ponteiro_) {
@@ -346,17 +379,38 @@ class Espia : public views::FocusChangeListener,
   void OnWidgetDestroying(views::Widget* widget) override;
 
  private:
-  // Desce ou sobe a barra conforme o estado, nos tempos da lateral escondida
-  // (tab_strip_animations.cc: 250 ms pra abrir, 150 ms pra fechar).
+  // O layout recorta o topo e desloca os filhos pra cima. A parte ainda
+  // escondida é o recuo da barra. Considerar a altura final evita iniciar
+  // a contagem de saída quando o mouse já foi até o endereço antes dela.
+  int FimDaBarra(int inicio_da_pagina) const {
+    const views::View* topo = view_->top_container();
+    const views::View* barra = view_->toolbar();
+    if (!animacao_.is_animating() || !topo || !barra ||
+        barra->parent() != topo) {
+      return inicio_da_pagina;
+    }
+    const gfx::Rect visivel = topo->ConvertRectToWidget(topo->GetLocalBounds());
+    const int altura = std::max(visivel.height() - std::min(0, barra->y()),
+                                barra->GetPreferredSize().height());
+    return std::max(inicio_da_pagina, visivel.y() + altura);
+  }
+
+  void AtualizarSombra() {
+    if (auto* sombra = static_cast<SombraDaBarra*>(sombra_.view())) {
+      sombra->Atualizar();
+    }
+  }
+
   void Animar() {
-    // Com "menos movimento" no sistema, sem animação.
     if (a_vista()) {
+      animacao_.SetTweenType(gfx::Tween::ACCEL_20_DECEL_100);
       animacao_.SetSlideDuration(
-          gfx::Animation::RichAnimationDuration(base::Milliseconds(250)));
+          movimento::Duracao(movimento::kAbrirFlutuante));
       animacao_.Show();
     } else {
+      animacao_.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN_2);
       animacao_.SetSlideDuration(
-          gfx::Animation::RichAnimationDuration(base::Milliseconds(150)));
+          movimento::Duracao(movimento::kFecharFlutuante));
       animacao_.Hide();
     }
     Refazer(view_);
@@ -419,6 +473,13 @@ class Espia : public views::FocusChangeListener,
   }
 
   void FimDoFoco() {
+    // O atalho pode ter mudado a fixação, ou o foco já ter voltado à barra,
+    // entre a notificação e a execução da tarefa.
+    views::FocusManager* foco = view_->GetFocusManager();
+    if (!espiando_ || (foco && view_->top_container() &&
+                       view_->top_container()->Contains(foco->GetFocusedView()))) {
+      return;
+    }
     espiando_ = false;
     // Com um balão da barra aberto, subir a barra levava o balão pro canto da
     // janela (a âncora some): ela fica até ele fechar, como pelo ponteiro.
@@ -439,6 +500,7 @@ class Espia : public views::FocusChangeListener,
   bool pelo_ponteiro_ = false;
   base::OneShotTimer esconder_;
   gfx::SlideAnimation animacao_{this};
+  gfx::SlideAnimation fixacao_{this};
   base::ScopedObservation<views::Widget, views::WidgetObserver> observacao_{
       this};
   base::WeakPtrFactory<Espia> fraco_{this};
@@ -476,30 +538,36 @@ bool Escondida(const BrowserView* view) {
   }
   // Consultado no layout: a primeira vez cria quem segue o ponteiro.
   Espia* espia = EspiaDe(const_cast<BrowserView*>(view));
-  return !espia || (!espia->a_vista() && espia->valor() == 0);
+  return !espia || (!espia->a_vista() && espia->revelacao().visivel == 0);
 }
 
-std::optional<double> Sobreposta(const BrowserView* view) {
-  if (!Ligada(view) || Escondida(view)) {
+std::optional<Revelacao> Revelada(const BrowserView* view) {
+  auto it = Espias().find(view);
+  if (it == Espias().end()) {
     return std::nullopt;
   }
-  auto it = Espias().find(view);
-  return it == Espias().end() ? std::nullopt
-                              : std::optional<double>(it->second->valor());
+  const Espia& espia = *it->second;
+  if (!espia.ajustando() && (!Ligada(view) || Escondida(view))) {
+    return std::nullopt;
+  }
+  return espia.revelacao();
 }
 
 void Definir(Profile* perfil, bool escondida) {
+  const bool mudou =
+      perfil->GetPrefs()->GetBoolean(espacos::kBarraEscondidaPref) != escondida;
   perfil->GetPrefs()->SetBoolean(espacos::kBarraEscondidaPref, escondida);
   for (BrowserWindowInterface* browser : GetAllBrowserWindowInterfaces()) {
-    if (browser->GetProfile() != perfil) {
+    if (browser->GetProfile() != perfil ||
+        browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
       continue;
     }
     BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser);
     if (!view) {
       continue;
     }
-    if (auto it = Espias().find(view); it != Espias().end()) {
-      it->second->Zerar();
+    if (Espia* espia = EspiaDe(view)) {
+      espia->MudarFixacao(escondida, mudou);
     }
     if (escondida) {
       TirarFocoDaBarra(view);

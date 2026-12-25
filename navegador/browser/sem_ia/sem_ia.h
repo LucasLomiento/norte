@@ -15,7 +15,7 @@ class CommandLine;
 namespace navegador {
 
 // Congelar as abas dos outros espaços (Configurações do Norte → Geral →
-// Memória). No Local State: vale ao abrir o navegador, quando a lista de
+// Desempenho). No Local State: vale ao abrir o navegador, quando a lista de
 // recursos é montada (antes das prefs do perfil existirem).
 inline constexpr char kCongelarOutrosEspacosPref[] =
     "navegador.congelar_outros_espacos";
@@ -23,6 +23,13 @@ inline constexpr char kCongelarOutrosEspacosPref[] =
 // State, pelo mesmo motivo.
 inline constexpr char kRolagemComOMeioPref[] =
     "navegador.rolagem_com_o_meio";
+// Ao abrir com a sessão de antes, carregar só as abas do espaço à vista; as
+// dos outros carregam na primeira visita (Geral → Desempenho; ligado de
+// saída). Lida em chrome/browser/sessions/session_restore_delegate.cc, a cada
+// sessão que volta.
+inline constexpr char kOutrosEspacosNaVisitaPref[] =
+    "navegador.outros_espacos_na_visita";
+bool OutrosEspacosNaVisita(PrefService* local_state);
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry);
 
 void DesligarIA(base::CommandLine* command_line);

@@ -22,14 +22,19 @@
 class Profile;
 
 namespace content {
+class NavigationThrottleRegistry;
 class WebContents;
 }  // namespace content
 
 namespace navegador::bloqueador {
 
 // Ao abrir o navegador: indexa as regras do pacote (uma vez por versão) e
-// as entrega às páginas. No lugar das listas que o Chrome baixa do Google.
+// as entrega às páginas, no lugar das listas que o Chrome baixa do Google. E
+// começa a contar o que o filtro barra em cada perfil (kBarradosPref).
 void CarregarListas();
+
+// Só no primeiro uso, enquanto o índice de rede ainda está sendo criado.
+bool AguardarPrimeiroIndice(content::NavigationThrottleRegistry& registry);
 
 // Cada aba (TabFeatures): esconde os elementos de anúncio da página principal
 // com as regras cosméticas das listas (CSS de origem do usuário, que a página

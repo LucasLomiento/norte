@@ -5,8 +5,11 @@ sessão Wayland do usuário.
   DISPLAY=:77 xt.py move X Y
   DISPLAY=:77 xt.py click X Y [1|2|3|8|9] [shift+ctrl...]  (8 = voltar, 9 = avançar)
   DISPLAY=:77 xt.py drag X1 Y1 X2 Y2   (arrasta com o botão esquerdo)
+  DISPLAY=:77 xt.py down|up [botão]    (botão esquerdo por padrão)
+  DISPLAY=:77 xt.py key-down|key-up alt
   DISPLAY=:77 xt.py scroll X Y up|down|left|right [n]
   DISPLAY=:77 xt.py key ctrl+comma ctrl+alt+Right
+  DISPLAY=:77 xt.py key-fast ctrl+alt+c ctrl+alt+c  (interrompe a animação)
   DISPLAY=:77 xt.py type "texto"   (acentos e japonês também: a letra que não
                                    tem tecla vai numa tecla sobrando, como o
                                    xdotool faz)
@@ -82,17 +85,17 @@ def keycode(nome):
     return x11.XKeysymToKeycode(d, sym)
 
 
-def combo(texto):
+def combo(texto, rapido=False):
     codigos = [keycode(t) for t in texto.split("+")]
     for c in codigos:
         xtst.XTestFakeKeyEvent(d, c, 1, 0)
         flush()
-        time.sleep(0.03)
+        time.sleep(.005 if rapido else .03)
     for c in reversed(codigos):
         xtst.XTestFakeKeyEvent(d, c, 0, 0)
         flush()
-        time.sleep(0.03)
-    time.sleep(0.15)
+        time.sleep(.005 if rapido else .03)
+    time.sleep(.045 if rapido else .15)
 
 
 def tecla_sobrando():
@@ -130,6 +133,13 @@ args = sys.argv[1:]
 cmd = args[0]
 if cmd == "move":
     mover(int(args[1]), int(args[2]))
+elif cmd in ("down", "up"):
+    b = int(args[1]) if len(args) > 1 else 1
+    xtst.XTestFakeButtonEvent(d, b, int(cmd == "down"), 0)
+    flush()
+elif cmd in ("key-down", "key-up"):
+    xtst.XTestFakeKeyEvent(d, keycode(args[1]), int(cmd == "key-down"), 0)
+    flush()
 elif cmd == "click":
     mover(int(args[1]), int(args[2]))
     # Teclas seguradas durante o clique (ex.: "shift" ou "ctrl+shift").
@@ -162,9 +172,9 @@ elif cmd == "scroll":
     b = {"up": 4, "down": 5, "left": 6, "right": 7}[args[3]]
     for _ in range(int(args[4]) if len(args) > 4 else 1):
         botao(b)
-elif cmd == "key":
+elif cmd in ("key", "key-fast"):
     for c in args[1:]:
-        combo(c)
+        combo(c, rapido=cmd == "key-fast")
 elif cmd == "type":
     ESPECIAIS = {" ": "space", ".": "period", "/": "slash", "-": "minus",
                  ":": "shift+semicolon", "_": "shift+minus", "=": "equal",

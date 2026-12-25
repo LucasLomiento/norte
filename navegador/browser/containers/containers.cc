@@ -387,4 +387,27 @@ void AddExtraData(content::WebContents* contents,
   }
 }
 
+std::optional<std::string> EspacoParaSessao(Profile* profile,
+                                            std::string_view grupo) {
+  if (profile->IsOffTheRecord() || espacos::GrupoTemporario(profile, grupo)) {
+    return std::nullopt;
+  }
+  return espacos::EspacoDoGrupo(profile, grupo);
+}
+
+void LigarGrupoRestaurado(Profile* profile,
+                          const std::map<std::string, std::string>& extra_data,
+                          std::string_view grupo) {
+  const auto gravado = extra_data.find(kSessaoEspacoKey);
+  if (profile->IsOffTheRecord() || gravado == extra_data.end() ||
+      espacos::EspacoDoGrupo(profile, grupo)) {
+    return;
+  }
+  const std::optional<espacos::Espaco> espaco =
+      espacos::Get(profile, gravado->second);
+  if (espaco && !espaco->temporario) {
+    espacos::LigarGrupo(profile, grupo, espaco->id);
+  }
+}
+
 }  // namespace navegador::containers

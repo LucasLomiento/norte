@@ -18,10 +18,13 @@
 #include "content/public/browser/context_menu_params.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/reload_type.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "navegador/browser/memoria/memoria.h"
+#include "navegador/browser/ui/apagador.h"
 #include "navegador/browser/ui/bloqueador.h"
 #include "navegador/browser/ui/configuracoes.h"
+#include "navegador/browser/ui/estilos.h"
 #include "navegador/browser/ui/links.h"
 #include "navegador/icones/menu/vector_icons.h"
 #include "third_party/blink/public/mojom/context_menu/context_menu.mojom.h"
@@ -72,9 +75,18 @@ class ItensDoNorte : public RenderViewContextMenuObserver {
           Icone(desligado ? icones_menu::kShieldCheckIcon
                           : icones_menu::kShieldOffIcon));
     }
-    if (na_pagina) {
+    // Na anônima não: o estilo fica guardado, com o endereço do site.
+    if (na_pagina && !perfil->IsOffTheRecord()) {
       menu_->AddMenuItemWithIcon(kEstiloDoSite, u"Estilo deste site…",
                                  Icone(icones_menu::kPaintbrushIcon));
+    }
+    // Também num link, numa imagem ou num quadro: é onde costuma estar o que
+    // atrapalha.
+    if (params.selection_text.empty() && !params.is_editable &&
+        site_.SchemeIsHTTPOrHTTPS() && perfil && pagina_ &&
+        !pagina_->GetPrimaryMainFrame()->IsErrorDocument()) {
+      menu_->AddMenuItemWithIcon(kApagarDoSite, u"Apagar elementos deste site…",
+                                 Icone(icones_menu::kTrashIcon));
     }
     // A Memória (só no perfil normal: a janela anônima não guarda nada).
     if (na_pagina && !perfil->IsOffTheRecord() &&
@@ -83,7 +95,7 @@ class ItensDoNorte : public RenderViewContextMenuObserver {
       menu_->AddMenuItemWithIcon(
           kMemoriaNoSite,
           fora ? u"Voltar a lembrar deste site" : u"Não lembrar deste site",
-          Icone(fora ? icones_menu::kTextSearchIcon
+          Icone(fora ? icones_menu::kBookTextIcon
                      : icones_menu::kEyeOffIcon));
     }
   }
@@ -92,7 +104,7 @@ class ItensDoNorte : public RenderViewContextMenuObserver {
     return command_id == kCopiarLinkLimpo ||
            command_id == kCopiarLinkComoMarkdown ||
            command_id == kBloqueadorNoSite || command_id == kEstiloDoSite ||
-           command_id == kMemoriaNoSite;
+           command_id == kMemoriaNoSite || command_id == kApagarDoSite;
   }
 
   bool IsCommandIdEnabled(int command_id) override { return !!pagina_; }
@@ -114,6 +126,9 @@ class ItensDoNorte : public RenderViewContextMenuObserver {
         break;
       case kEstiloDoSite:
         configuracoes::EditarEstilo(Janela(), pagina_.get());
+        break;
+      case kApagarDoSite:
+        apagador::Comecar(pagina_.get());
         break;
       case kMemoriaNoSite:
         if (Profile* perfil = Perfil()) {
@@ -153,11 +168,20 @@ class ItensDoNorte : public RenderViewContextMenuObserver {
     if (!perfil) {
       return;
     }
-    HostContentSettingsMapFactory::GetForProfile(perfil)
-        ->SetContentSettingDefaultScope(site_, GURL(), ContentSettingsType::ADS,
-                                        DesligadoNoSite()
-                                            ? CONTENT_SETTING_DEFAULT
-                                            : CONTENT_SETTING_ALLOW);
+    HostContentSettingsMap* mapa =
+        HostContentSettingsMapFactory::GetForProfile(perfil);
+    const bool ligar = DesligadoNoSite();
+    mapa->SetContentSettingDefaultScope(
+        site_, GURL(), ContentSettingsType::ADS,
+        ligar ? CONTENT_SETTING_DEFAULT : CONTENT_SETTING_ALLOW);
+    // Na janela anônima, a exceção do perfil normal vale por baixo: sem uma
+    // daqui, tirar a daqui não ligava nada.
+    if (ligar && DesligadoNoSite()) {
+      mapa->SetContentSettingDefaultScope(site_, GURL(),
+                                          ContentSettingsType::ADS,
+                                          CONTENT_SETTING_BLOCK);
+    }
+    estilos::EsquecerPaginasGuardadas(pagina_);
     // As regras valem a partir do carregamento da página.
     pagina_->GetController().Reload(content::ReloadType::NORMAL,
                                     /*check_for_repost=*/true);
@@ -216,6 +240,10 @@ void Arrumar(ui::SimpleMenuModel& menu) {
         std::nullopt);
   Mover(menu, kBloqueadorNoSite, std::nullopt, IDC_VIEW_SOURCE);
   Mover(menu, kEstiloDoSite, std::nullopt, IDC_VIEW_SOURCE);
+  Mover(menu, kApagarDoSite, std::nullopt,
+        menu.GetIndexOfCommandId(IDC_VIEW_SOURCE)
+            ? IDC_VIEW_SOURCE
+            : IDC_CONTENT_CONTEXT_INSPECTELEMENT);
   Mover(menu, kMemoriaNoSite, std::nullopt, IDC_VIEW_SOURCE);
   // Sem o "Ver código-fonte" (páginas sem ele), fica no fim, onde entrou.
 }

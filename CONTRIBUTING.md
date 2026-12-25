@@ -50,10 +50,17 @@ Os patches são gerados, não editados à mão: mude a árvore do Chromium e rod
 
 ## Testar
 
+- Antes de atualizar o Chromium, baixe a nova tag no Git do Chromium e rode `python3 -I tools/conferir_chromium.py <versão> --diff`. O relatório mostra os trechos alterados perto das mudanças do Norte, compara experimentos e ensaia os patches em uma pasta temporária. [Veja o roteiro da migração para o Chromium 159](docs/testar-78.md).
+- Para verificar os dados do perfil, rode `python3 tools/testar_migracao.py <binário-antigo> <binário-novo>`. O teste cria o próprio perfil no Xvfb e abre cada versão duas vezes.
+- Para medir o ícone e testar a área de clique das **extensões**, rode `python3 tools/testar_extensoes.py --saida out/extensoes`. O teste carrega uma extensão local sem permissões.
 - **Sintaxe:** `python3 -I tools/checar.py` confere os `.cc` mudados sem esperar a compilação inteira. Precisa de `gn gen out/dev --export-compile-commands`.
 - **Compilar:** `tools/compilar.sh` compila o `out/dev` em prioridade baixa.
 - **Na sua sessão:** `tools/testar.sh abrir` abre o Norte compilado com um perfil de teste. Esse script usa o `hyprctl`, então só funciona no Hyprland.
 - **Sem tocar na sua sessão:** `tools/xt.py` move o mouse e digita num servidor X virtual (Xvfb).
+- Para testar **animações e interação**, rode `python3 tools/testar_movimento.py`. O teste abre `out/release/chrome` no Xvfb com perfis temporários e um servidor HTTP restrito à máquina. Cobre movimento reduzido, interrupções, foco depois da prévia e controles em janela pequena. Para outra compilação, passe o caminho do binário como argumento. Use `--wayland` para conferir as bordas e mudanças de escala com o Sway dentro do Xvfb.
+- Para testar o **arraste na lateral**, rode `python3 tools/testar_arrasto.py --saida out/arrasto`. O teste mede o movimento das linhas e verifica a ordem salva no perfil temporário. O [roteiro da -79](docs/testar-79.md) cobre o limite das pastas e a passagem de sites pelo divisor. O [roteiro da -77](docs/testar-77.md) cobre também a última aba de um espaço no Wayland e o ícone de extensões.
+- Para testar a **barra de endereço**, rode `python3 tools/testar_endereco.py`. Use `--completo` para testar com “Sempre mostrar URLs completos” e `--saida out/barra` para guardar capturas. O [roteiro da -75](docs/testar-75.md) lista as dependências e os casos de teste.
+- Para testar o **bloqueador**, rode `python3 tools/testar_bloqueador.py` com as listas de `pacote/bloqueador` ao lado do binário. Ele confere a primeira página, o perfil reaberto e o filtro desligado, em modo headless.
 - **Site:** `node site/build.mjs` gera a página em `site/dist`.
 
 Diga no PR onde você testou. Muita coisa muda entre X11, KDE, Hyprland e NVIDIA, e ninguém consegue testar tudo sozinho. Se mudou como algo funciona, atualize o `docs/ARQUITETURA.md`.
