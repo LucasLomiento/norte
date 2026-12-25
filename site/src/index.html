@@ -220,6 +220,26 @@
       <h3>{{navegar.nova_aba_t}}</h3>
       <p>{{navegar.nova_aba}}</p>
     </article>
+    <article class="recurso">
+      <svg class="i"><use href="#i-search"/></svg>
+      <h3>{{navegar.paleta_t}}</h3>
+      <p>{{navegar.paleta}}</p>
+    </article>
+    <article class="recurso">
+      <svg class="i"><use href="#i-list"/></svg>
+      <h3>{{navegar.alternador_t}}</h3>
+      <p>{{navegar.alternador}}</p>
+    </article>
+    <article class="recurso">
+      <svg class="i"><use href="#i-mouse-pointer-click"/></svg>
+      <h3>{{navegar.apagar_t}}</h3>
+      <p>{{navegar.apagar}}</p>
+    </article>
+    <article class="recurso">
+      <svg class="i"><use href="#i-rotate-cw"/></svg>
+      <h3>{{navegar.desfazer_t}}</h3>
+      <p>{{navegar.desfazer}}</p>
+    </article>
   </div>
 
   <div class="fotos" aria-labelledby="t-fotos">
@@ -229,6 +249,7 @@
         <button role="tab" aria-selected="true" aria-controls="foto-1" id="aba-foto-1">{{navegar.foto_pessoal}}</button>
         <button role="tab" aria-selected="false" aria-controls="foto-2" id="aba-foto-2" tabindex="-1">{{navegar.foto_trabalho}}</button>
         <button role="tab" aria-selected="false" aria-controls="foto-3" id="aba-foto-3" tabindex="-1">{{navegar.foto_nova_aba}}</button>
+        <button role="tab" aria-selected="false" aria-controls="foto-4" id="aba-foto-4" tabindex="-1">{{navegar.foto_paleta}}</button>
       </div>
     </div>
     <div class="fotos-moldura">
@@ -240,6 +261,9 @@
       </figure>
       <figure role="tabpanel" id="foto-3" aria-labelledby="aba-foto-3" hidden>
         <img src="{{RAIZ}}assets/fotos/novaaba.webp" srcset="{{RAIZ}}assets/fotos/novaaba.webp 1x, {{RAIZ}}assets/fotos/novaaba@2x.webp 2x" width="1440" height="900" alt="{{navegar.foto_nova_aba_alt}}" loading="lazy">
+      </figure>
+      <figure role="tabpanel" id="foto-4" aria-labelledby="aba-foto-4" hidden>
+        <img src="{{RAIZ}}assets/fotos/paleta.webp" srcset="{{RAIZ}}assets/fotos/paleta.webp 1x, {{RAIZ}}assets/fotos/paleta@2x.webp 2x" width="1440" height="900" alt="{{navegar.foto_paleta_alt}}" loading="lazy">
       </figure>
     </div>
   </div>
@@ -254,6 +278,8 @@
       <div><dt><span class="teclas"><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd></span></dt><dd>{{navegar.atalho_novo}}</dd></div>
       <div><dt><span class="teclas"><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> · <kbd>H</kbd></span></dt><dd>{{navegar.atalho_dividir}}</dd></div>
       <div><dt><span class="teclas"><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>X</kbd></span></dt><dd>{{navegar.atalho_trocar_lados}}</dd></div>
+      <div><dt><span class="teclas"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd></span></dt><dd>{{navegar.atalho_paleta}}</dd></div>
+      <div><dt><span class="teclas"><kbd>Ctrl</kbd> <kbd>Tab</kbd></span></dt><dd>{{navegar.atalho_alternar}}</dd></div>
       <div><dt><span class="teclas"><kbd>Ctrl</kbd> <kbd>,</kbd></span></dt><dd>{{navegar.atalho_config}}</dd></div>
     </dl>
   </div>
@@ -275,7 +301,7 @@
       <p class="medida-rotulo"><svg class="i"><use href="#i-zap"/></svg>{{leve.abrir}}</p>
       <p class="medida-valor">{{leve.abrir_valor}}</p>
       <div class="barras" role="img" aria-label="{{leve.abrir_aria}}">
-        <div class="barra norte" style="--v: .25"><span>Norte</span><b>{{leve.abrir_norte}}</b></div>
+        <div class="barra norte" style="--v: 0.38"><span>Norte</span><b>{{leve.abrir_norte}}</b></div>
         <div class="barra" style="--v: 1"><span>Zen</span><b>{{leve.abrir_zen}}</b></div>
       </div>
       <p class="medida-nota">{{leve.abrir_nota}}</p>
@@ -284,7 +310,7 @@
       <p class="medida-rotulo"><svg class="i"><use href="#i-memory-stick"/></svg>{{leve.memoria}}</p>
       <p class="medida-valor">{{leve.memoria_valor}}</p>
       <div class="barras" role="img" aria-label="{{leve.memoria_aria}}">
-        <div class="barra norte" style="--v: .74"><span>Norte</span><b>{{leve.memoria_norte}}</b></div>
+        <div class="barra norte" style="--v: 0.67"><span>Norte</span><b>{{leve.memoria_norte}}</b></div>
         <div class="barra" style="--v: 1"><span>Zen</span><b>{{leve.memoria_zen}}</b></div>
       </div>
       <p class="medida-nota">{{leve.memoria_nota}}</p>
@@ -293,12 +319,24 @@
       <p class="medida-rotulo"><svg class="i"><use href="#i-gauge"/></svg>{{leve.velocidade}}</p>
       <p class="medida-valor">{{leve.velocidade_valor}}</p>
       <div class="barras" role="img" aria-label="{{leve.velocidade_aria}}">
-        <div class="barra norte" style="--v: .95"><span>Norte</span><b>{{leve.velocidade_norte}}</b></div>
-        <div class="barra" style="--v: 1"><span>Zen</span><b>{{leve.velocidade_zen}}</b></div>
-        <div class="barra" style="--v: .9"><span>Chromium</span><b>{{leve.velocidade_chromium}}</b></div>
+        <div class="barra norte" style="--v: 0.65"><span>Norte</span><b>{{leve.velocidade_norte}}</b></div>
+        <div class="barra" style="--v: 0.77"><span>Zen</span><b>{{leve.velocidade_zen}}</b></div>
+        <div class="barra" style="--v: 1"><span>Chromium</span><b>{{leve.velocidade_chromium}}</b></div>
       </div>
       <p class="medida-nota">{{leve.velocidade_nota}}</p>
     </article>
+  </div>
+
+  <div class="bloqueio">
+    <div class="bloqueio-texto">
+      <h3><svg class="i"><use href="#i-layers"/></svg>{{leve.sessao_t}}</h3>
+      <p>{{leve.sessao}}</p>
+    </div>
+    <dl class="bloqueio-numeros">
+      <div><dt>{{leve.sessao_memoria}}</dt><dd>{{leve.sessao_memoria_valor}}</dd></div>
+      <div><dt>{{leve.sessao_processos}}</dt><dd>{{leve.sessao_processos_valor}}</dd></div>
+      <div><dt>{{leve.sessao_cpu}}</dt><dd>{{leve.sessao_cpu_valor}}</dd></div>
+    </dl>
   </div>
 
   <div class="bloqueio">
